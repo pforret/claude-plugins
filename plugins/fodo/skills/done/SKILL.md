@@ -59,5 +59,8 @@ Empty id = current item (`fodo.sh path ""`). Otherwise `<id>` is normally a `Bn`
      next agent would trip over): one multi-select AskUserQuestion listing them (all preselected);
      each selected one goes to `fodo.sh gotcha "path/to/file: <fact>"`.
    - Nothing to record: skip this step silently. Never ask more than these two questions.
+   - When the session was started headless by the dashboard, ask them as one round with
+     `fodo.sh ask` and end the turn ("Headless runs (dashboard)" in the conventions); the move of
+     step 4 happens after the answers.
 4. Move: `fodo.sh move-file <path> done` (sets `status: done`, `done_at`, clears the current item).
    Report the new path.

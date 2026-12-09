@@ -13,20 +13,62 @@ setup() {
   cp "$T/bin/open" "$T/bin/xdg-open"
   chmod +x "$T/bin/open" "$T/bin/xdg-open"
   export PATH="$T/bin:$PATH"
-  # /agents: a stub claude CLI that prints $T/agents.json, and a private Claude config dir for transcripts
+  # a stub claude CLI (tests/claude-stub.sh): `agents` prints $T/agents.json, `-p` records its arguments and prints a
+  # canned session; and a private Claude config dir for transcripts
   export FODO_CLAUDE_BIN="$T/bin/claude"
   export CLAUDE_CONFIG_DIR="$T/cc"
-  printf '#!/bin/sh\ncat "%s/agents.json"\n' "$T" > "$T/bin/claude"
+  sed "s|@T@|$T|g" "$BATS_TEST_DIRNAME/claude-stub.sh" > "$T/bin/claude"
   chmod +x "$T/bin/claude"
   echo '[]' > "$T/agents.json"
+  U="http://127.0.0.1:$TODO_WEB_PORT"
+  TMP="$T"
+  ITEM=2026-01-01.feature.backlog-thing.md
+  FODO="$BATS_TEST_DIRNAME/../plugins/fodo/scripts/fodo.sh"
 }
 
 teardown() {
+  # no session started by a test may outlive it
+  if [ -n "${T:-}" ] && [ -d "$T/reg/runs" ]; then
+    for p in "$T"/reg/runs/*/pid; do [ -f "$p" ] && kill "$(cat "$p")" 2>/dev/null || true; done
+  fi
   [ -n "${WEB:-}" ] && bash "$WEB" stop >/dev/null 2>&1 || true
   [ -n "${T:-}" ] && rm -rf "$T" || true
 }
 
 code() { curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$TODO_WEB_PORT/$1" || true; }
+
+tok() { # the secret every POST needs; a page with a form creates it
+  [ -f "$TODO_REGISTRY_DIR/token" ] || curl -s -o /dev/null "$U/config"
+  cat "$TODO_REGISTRY_DIR/token"
+}
+
+act() { # act <field=value>...  POST /act with the token, same origin; prints "<http code> <redirect target>"; the body goes to $T/act.out
+  # $TMP, not $T: bats' run() has a local T of its own, so a function called through `run` sees T=1
+  local args=() f
+  for f in "$@"; do args+=(--data-urlencode "$f"); done
+  curl -s -o "$TMP/act.out" -w '%{http_code} %{redirect_url}' -H "Origin: $U" --data-urlencode "token=$(tok)" "${args[@]}" "$U/act"
+}
+
+run_id() { sed -E 's/.*run\?id=([0-9]{14}-[0-9a-f]{4}).*/\1/' <<< "$1"; }
+
+wait_run() { # wait_run <run-id>  until its page no longer says it is working (max 6 s)
+  local i=0
+  while curl -s "$U/run?id=$1" | grep -q 'http-equiv="refresh"' && [ $i -lt 60 ]; do sleep 0.1; i=$((i + 1)); done
+}
+
+ask_hook() { # the next stub session stores a round of two questions about $ITEM (wherever it is), once
+  cat > "$T/round.json" <<'JSON'
+{"skill": "plan", "questions": [
+  {"kind": "one", "question": "Which <store>?", "options": [
+    {"label": "SQLite", "note": "one file", "recommended": true}, {"label": "Redis & co", "note": "fast"}]},
+  {"kind": "text", "question": "Folder name?", "options": []}
+]}
+JSON
+  cat > "$T/claude.hook" <<HOOK
+bash "$FODO" ask "\$(bash "$FODO" path "$ITEM")" "$T/round.json" >/dev/null
+rm -f "$T/claude.hook"
+HOOK
+}
 
 @test "start serves the dashboard and its stylesheet" {
   run bash "$WEB"
@@ -35,6 +77,7 @@ code() { curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$TODO_WEB_PORT
   [ "$(code)" = 200 ]
   [ "$(code style.css)" = 200 ]
   [ -f "$TODO_REGISTRY_DIR/web.pid" ]
+  [ "$(cat "$TODO_REGISTRY_DIR/path")" = "$PATH" ]   # for the sessions the dashboard starts
 }
 
 @test "dashboard makes no external requests" {
@@ -96,10 +139,12 @@ code() { curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$TODO_WEB_PORT
   bash "$WEB" >/dev/null
   u="http://127.0.0.1:$TODO_WEB_PORT"
   [ "$(code config)" = 200 ]
-  run curl -s -o /dev/null -w '%{http_code}' -X POST -H "Origin: http://evil.example" -d scheme=dark-mono "$u/config"
+  run curl -s -o /dev/null -w '%{http_code}' -X POST -H "Origin: http://evil.example" -d "token=$(tok)" -d scheme=dark-mono "$u/config"
+  [ "$output" = 403 ]
+  run curl -s -o /dev/null -w '%{http_code}' -X POST -H "Origin: $u" -d scheme=dark-mono "$u/config"   # no token
   [ "$output" = 403 ]
   [ ! -f "$TODO_REGISTRY_DIR/config.json" ]
-  run curl -s -o /dev/null -w '%{http_code}' -X POST -H "Origin: $u" -d 'scheme=dark-mono&font_head=avenir&font_body=bogus' "$u/config"
+  run curl -s -o /dev/null -w '%{http_code}' -X POST -H "Origin: $u" -d "token=$(tok)" -d 'scheme=dark-mono&font_head=avenir&font_body=bogus' "$u/config"
   [ "$output" = 303 ]
   grep -q '"scheme": "dark-mono"' "$TODO_REGISTRY_DIR/config.json"
   grep -q '"font_head": "avenir"' "$TODO_REGISTRY_DIR/config.json"
@@ -256,7 +301,7 @@ kanban_fixture() { # one backlog, plan and busy item plus 12 done items in $T/re
   printf '"path","name","registered","last_seen"\n"%s","kanbanrepo","2026-01-01","2026-01-01"\n' "$T/repo" > "$TODO_REGISTRY_DIR/repos.csv"
 }
 
-@test "repo page shows a read-only kanban by default" {
+@test "repo page shows the kanban with the action forms of each stage" {
   kanban_fixture
   bash "$WEB" >/dev/null
   run curl -s "http://127.0.0.1:$TODO_WEB_PORT/?repo=0"
@@ -272,14 +317,26 @@ kanban_fixture() { # one backlog, plan and busy item plus 12 done items in $T/re
   [[ "$output" == *'id="1"'*'<code>2026-01-01.feature.backlog-thing.md</code>'* ]]
   [[ "$output" == *'<p>Please do the &lt;backlog&gt; thing.</p>'* ]]
   [[ "$output" == *'<h4>Analysis</h4><p>not shown</p>'* ]]
-  [[ "$output" == *'<code>/fodo:plan 1</code> or <code>/fodo:start 1</code>'* ]]
-  [[ "$output" == *'<code>/fodo:start P1</code>'* ]]
-  [[ "$output" == *'<code>/fodo:done B2</code>'* ]]
-  [[ "$output" == *'<code>/fodo:wait B1 resume</code>'* ]]
+  # the next step of each stage is a button now (POST /act), every form carries the token and names the item by filename
+  t=$(tok)
+  panel() { local rest="${output#*id=\"$1\"}"; printf '%s' "${rest%%</article>*}"; }
+  [[ "$(panel 1)" == *'name="do" value="plan"><input type="hidden" name="item" value="2026-01-01.feature.backlog-thing.md">'*'>Plan</button>'*'name="do" value="start"'*'>Start</button>'* ]]
+  [[ "$(panel 1)" == *'<option selected>fable</option>'*'name="subagents" value="1" checked'* ]]
+  [[ "$(panel 1)" == *'value="someday"'*'value="skip"'*'name="reason" required'* ]]
+  [[ "$(panel 1)" == *'href="/edit?repo=0&amp;item=2026-01-01.feature.backlog-thing.md">Edit</a>'* ]]
+  [[ "$(panel 1)" != *'value="done"'* ]]
+  [[ "$(panel P1)" == *'name="do" value="start"'*'<option selected>opus</option>'*'value="planned"'*'Back to backlog'* ]]
+  [[ "$(panel P1)" == *'name="do" value="plan"'*'>Continue planning</button>'* ]]   # in plan/ without a PRP: planning can be picked up
+  printf '\n# Plan thing\n\n## PRP\n\n### Goal\nx\n' >> "$T/repo/docs/todo/plan/2026-01-02.change.plan-thing.md"
+  out=$(curl -s "http://127.0.0.1:$TODO_WEB_PORT/?repo=0"); out="${out#*id=\"P1\"}"; out="${out%%</article>*}"
+  [[ "$out" == *'name="do" value="start"'* ]] && [[ "$out" != *'name="do" value="plan"'* ]]
+  [[ "$(panel B2)" == *'name="do" value="done"'*'<option selected>sonnet</option>'*'href="/diff?repo=0">Changes</a>'*'value="wait"'* ]]
+  [[ "$(panel B1)" == *'value="resume-wait"'* ]]
+  [ "$(grep -o '<form method="post" action="/act"' <<< "$output" | wc -l)" -eq "$(grep -o "name=\"token\" value=\"$t\"" <<< "$output" | wc -l)" ]
+  [[ "$output" == *'name="do" value="add"'*'placeholder="new item'*'>Add item</button>'* ]]
   [[ "$output" == *'Table view'* ]]
-  [[ "$output" != *'<form'* ]]
   [[ "$output" != *'draggable'* ]]
-  [[ "$output" != *'method="post"'* ]]
+  [[ "$output" != *'http-equiv="refresh"'* ]]   # a reload would wipe what was typed into the forms
   [[ "$output" != *'Done 12'* ]]   # done column only with ?all=1
 }
 
@@ -403,7 +460,7 @@ MD
   run curl -s "http://127.0.0.1:$TODO_WEB_PORT/?repo=0&all=1"
   [[ "$output" == *'class="overline someday">Someday <small>(1)</small>'* ]]
   [[ "$output" == *'>S1</mark>'* ]]
-  [[ "$output" == *'<code>/fodo:someday S1 back</code>'* ]]
+  [[ "$output" == *'name="do" value="planned"><input type="hidden" name="item" value="2026-01-05.feature.someday-thing.md">'*'Back to backlog'* ]]
   [[ "$output" == *'<dt>Parked</dt><dd>2026-01-06</dd>'* ]]
   run curl -s "http://127.0.0.1:$TODO_WEB_PORT/?repo=0&all=1&view=table"
   [[ "$output" == *'class="overline someday">Someday'* ]]
@@ -423,7 +480,7 @@ MD
   [[ "$panel" != *'Blocked thing'*'Busy thing'* ]]
   run curl -s "http://127.0.0.1:$TODO_WEB_PORT/?repo=0"
   [[ "$output" == *'class="kcard busy item-waiting"'* ]]
-  [[ "$output" == *'<code>/fodo:wait B1 resume</code>'* ]]
+  [[ "$output" == *'name="do" value="resume-wait"><input type="hidden" name="item" value="2026-01-02.bug.blocked-thing.md">'* ]]
   [[ "$output" == *'<dt>Waiting on</dt><dd>PR &lt;12&gt; review since 2026-01-05</dd>'* ]]
   run curl -s "http://127.0.0.1:$TODO_WEB_PORT/?repo=0&view=table"
   [[ "$output" == *'waiting on: PR &lt;12&gt; review'* ]]
@@ -486,4 +543,398 @@ ptype_fixture() { # repos: laravel (with php/node markers too), node, bash (bin/
   dash="$BATS_TEST_DIRNAME/../plugins/fodo/dashboard"
   [ ! -e "$dash/laravel.svg" ]
   [ "$(cd "$dash" && ls *.svg)" = icon.svg ]
+}
+
+# ---------------------------------------------------------------- actions: guard, sessions, questions, edit, diff
+
+@test "only this machine's host names are served" {
+  bash "$WEB" >/dev/null
+  run curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example' "$U/"
+  [ "$output" = 403 ]
+  run curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example' -d "token=$(tok)" -d do=add "$U/act"
+  [ "$output" = 403 ]
+  run curl -s -o /dev/null -w '%{http_code}' -H "Host: fodo.test.evil.example" "$U/runs"
+  [ "$output" = 403 ]
+  run curl -s -o /dev/null -w '%{http_code}' -H 'Host: fodo.test' "$U/"
+  [ "$output" = 200 ]
+  run curl -s -o /dev/null -w '%{http_code}' -H "Host: localhost:$TODO_WEB_PORT" "$U/"
+  [ "$output" = 200 ]
+  # the Valet tld comes from its config
+  mkdir -p "$T/valet" && echo '{"tld": "localdev"}' > "$T/valet/config.json"
+  bash "$WEB" stop >/dev/null
+  FODO_VALET_HOME="$T/valet" bash "$WEB" >/dev/null
+  run curl -s -o /dev/null -w '%{http_code}' -H 'Host: fodo.localdev' "$U/"
+  [ "$output" = 200 ]
+  run curl -s -o /dev/null -w '%{http_code}' -H 'Host: fodo.test' "$U/"
+  [ "$output" = 403 ]
+}
+
+@test "every change needs the token and the same origin; bad repos, items and runs start nothing" {
+  kanban_fixture
+  bash "$WEB" >/dev/null
+  t=$(tok)
+  [ "$(stat -f %Lp "$TODO_REGISTRY_DIR/token" 2>/dev/null || stat -c %a "$TODO_REGISTRY_DIR/token")" = 600 ]
+  post() { curl -s -o /dev/null -w '%{http_code}' "$@" "$U/act"; }
+  [ "$(post -d repo=0 -d do=plan -d "item=$ITEM")" = 403 ]                                     # no token
+  [ "$(post -d token=00000000000000000000000000000000 -d repo=0 -d do=plan -d "item=$ITEM")" = 403 ]
+  [ "$(post -H 'Origin: http://evil.example' -d "token=$t" -d repo=0 -d do=plan -d "item=$ITEM")" = 403 ]
+  [ "$(post -d "token=$t" -d repo=9 -d do=plan -d "item=$ITEM")" = 400 ]
+  [ "$(post -d "token=$t" -d repo=0 -d do=plan --data-urlencode 'item=../../etc/passwd')" = 400 ]
+  [ "$(post -d "token=$t" -d repo=0 -d do=plan -d 'item=2026-01-09.feature.missing.md')" = 400 ]
+  [ "$(post -d "token=$t" -d repo=0 -d do=explode -d "item=$ITEM")" = 400 ]
+  [ "$(post -d "token=$t" -d do=stop --data-urlencode 'id=../../x')" = 400 ]
+  [ "$(post -d "token=$t" -d do=message -d id=20200101000000-abcd -d text=hi)" = 400 ]
+  [ "$(code 'run?id=nope')" = 400 ]
+  [ "$(code "edit?repo=0&item=..%2F..%2Fx.md")" = 400 ]
+  [ "$(code 'diff?repo=7')" = 400 ]
+  [ "$(curl -s -o /dev/null -w '%{http_code}' "$U/act")" = 303 ]                               # GET changes nothing
+  [ ! -f "$T/claude.args" ]
+  [ ! -d "$TODO_REGISTRY_DIR/runs" ] || [ -z "$(ls "$TODO_REGISTRY_DIR/runs")" ]
+}
+
+@test "plan starts a session with the chosen model; the run page shows its log by kind, escaped" {
+  kanban_fixture
+  bash "$WEB" >/dev/null
+  run act repo=0 do=plan "item=$ITEM" model=haiku
+  [[ "$output" == "303 $U/run?id="* ]]
+  id=$(run_id "$output")
+  wait_run "$id"
+  a=$(cat "$T/claude.args")
+  [[ "$a" == *$'\n'"--"$'\n'"/fodo:plan $ITEM"$'\n'"--end--" ]]
+  [[ "$a" == *"--model"$'\n'"haiku"$'\n'"--permission-mode"$'\n'"acceptEdits"* ]]
+  [[ "$a" == *"--disallowedTools"$'\n'"Agent"* ]]             # the subagents box was not ticked
+  run curl -s "$U/run?id=$id"
+  [[ "$output" == *"/fodo:plan · Backlog thing"* ]]
+  [[ "$output" == *'class="log-entry log-you"><span class="log-label">you</span>'*"/fodo:plan $ITEM"* ]]
+  [[ "$output" == *'class="log-entry log-say"><span class="log-label">claude</span>'*'stub says &lt;b&gt;hi&lt;/b&gt;'* ]]
+  [[ "$output" != *'<b>hi</b>'* ]]
+  [[ "$output" == *'class="log-entry log-tool"><span class="log-label">tool</span>'*'<b>Bash</b> Say one'* ]]
+  [[ "$output" == *'class="log-entry log-end"'*'turn ended · 1 s · $0.01'* ]]
+  [[ "$output" == *'Ended'*'model haiku · permissions acceptEdits · subagents off'* ]]
+  [[ "$output" != *'http-equiv="refresh"'* ]]
+  [[ "$output" == *'name="do" value="message"'*'<textarea id="msg" name="text"'* ]]
+}
+
+@test "the log tells every kind apart and skips garbage" {
+  kanban_fixture
+  bash "$WEB" >/dev/null
+  run act repo=0 do=plan "item=$ITEM"
+  id=$(run_id "$output"); wait_run "$id"
+  d="$TODO_REGISTRY_DIR/runs/$id"
+  cat > "$d/out.jsonl" <<'JSONL'
+{"type":"system","subtype":"init","session_id":"x"}
+not json at all
+{"type":"system","subtype":"thinking_tokens","estimated_tokens":50}
+{"type":"system","subtype":"thinking_tokens","estimated_tokens":120}
+{"type":"assistant","message":{"content":[{"type":"thinking","thinking":""},{"type":"text","text":"Reading the **item**."},{"type":"tool_use","name":"Agent","input":{"description":"Explore <the> code","prompt":"x"}}]}}
+{"type":"assistant","parent_tool_use_id":"t1","message":{"content":[{"type":"text","text":"sub text"}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","content":"l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\nl9\nl10 <script>"}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","is_error":true,"content":[{"type":"text","text":"boom <b>"}]}]}}
+{"type":"system","subtype":"permission_denied","tool_name":"Bash","message":"This Bash command contains <multiple> operations."}
+{"type":"weird","x":1}
+{"type":"result","subtype":"success","is_error":false,"duration_ms":61000,"total_cost_usd":1.234,"permission_denials":[{"tool_name":"Bash"}]}
+JSONL
+  run curl -s "$U/run?id=$id"
+  [[ "$output" == *'log-think"><span class="log-label">thinking</span>'*'about 120 tokens'* ]]
+  [ "$(grep -o 'log-think"' <<< "$output" | wc -l)" -eq 1 ]
+  [[ "$output" == *'log-say"><span class="log-label">claude</span>'*'Reading the <strong>item</strong>.'* ]]
+  [[ "$output" == *'log-tool sub"><span class="log-label">subagent</span>'*'<b>Agent</b> Explore &lt;the&gt; code'* ]]
+  [[ "$output" == *'log-say sub"><span class="log-label">subagent</span>'*'sub text'* ]]
+  [[ "$output" == *'log-out"><span class="log-label">output</span>'*'l8'*'… (2 more lines)'* ]]
+  [[ "$output" != *'l10'* ]]
+  [[ "$output" == *'log-err"><span class="log-label">error</span>'*'boom &lt;b&gt;'* ]]
+  [[ "$output" == *'log-denied"><span class="log-label">refused</span>'*'<b>Bash</b> This Bash command contains &lt;multiple&gt; operations.'* ]]
+  [[ "$output" == *'log-end"'*'turn ended · 61 s · $1.23 · 1 tool call refused'* ]]
+  [[ "$output" != *'not json'* ]] && [[ "$output" != *'weird'* ]] && [[ "$output" != *'<script>'* ]]
+}
+
+@test "a working session reloads, can be stopped, and blocks a second one in the repo" {
+  kanban_fixture
+  bash "$WEB" >/dev/null
+  echo 'sleep 30' > "$T/claude.hook"
+  run act repo=0 do=plan "item=$ITEM"
+  id=$(run_id "$output")
+  run curl -s "$U/run?id=$id"
+  [[ "$output" == *'<meta http-equiv="refresh" content="5">'* ]]
+  [[ "$output" == *'name="do" value="stop"'*'Stop this session'* ]]
+  [[ "$output" != *'name="do" value="message"'* ]]
+  run curl -s "$U/?repo=0"
+  [[ "$output" == *'A session is working in this repo'*"href=\"/run?id=$id\""* ]]
+  [[ "$output" != *'>Plan</button>'* ]] && [[ "$output" != *'>Add item</button>'* ]]
+  run curl -s "$U/"
+  [[ "$output" == *'Runs <small>1</small>'* ]]
+  [[ "$output" == *"class=\"run-state state-working\" href=\"/run?id=$id\""* ]]
+  run act repo=0 do=start "item=$ITEM"                                  # agent.sh refuses a second session in the repo
+  [[ "$output" == "303 $U/?repo=0&err="*"already%20working"* ]]
+  run act do=stop "id=$id"
+  [[ "$output" == "303 $U/run?id=$id" ]]
+  run curl -s "$U/run?id=$id"
+  [[ "$output" == *'Stopped'* ]]
+  [[ "$output" != *'http-equiv="refresh"'* ]]
+}
+
+@test "questions: save keeps the round open, send closes it and resumes the session" {
+  kanban_fixture
+  bash "$WEB" >/dev/null
+  ask_hook
+  run act repo=0 do=plan "item=$ITEM"
+  id=$(run_id "$output"); wait_run "$id"
+  f="$T/repo/docs/todo/$ITEM"; j="${f%.md}.json"
+  grep -qx 'asking: 2' "$f"
+  run curl -s "$U/run?id=$id"
+  [[ "$output" == *'Needs your answer'* ]]
+  [[ "$output" != *'http-equiv="refresh"'* ]]
+  [[ "$output" == *'Claude needs your answer'*'0 of 2 answered'* ]]
+  [[ "$output" == *'<b>Q1.1</b> Which &lt;store&gt;?'* ]]
+  [[ "$output" == *'type="radio" name="q[1.1][pick][]" value="1"> <b>SQLite</b> <small class="rec">recommended</small> <span class="note">one file</span>'* ]]
+  [[ "$output" == *'value="2"> <b>Redis &amp; co</b>'* ]]
+  [[ "$output" == *'name="q[1.1][pick][]" value="decide"'* ]]
+  [[ "$output" == *'name="q[1.2][decide]"'*'name="q[1.2][text]"'* ]]
+  [[ "$output" == *'>Send answers</button>'*'Save, send later'* ]]
+  [[ "$output" != *'name="do" value="message"'* ]]
+  # the item: marked on the board, plan/start/done off, and they refuse while the round is open
+  run curl -s "$U/?repo=0"
+  [[ "$output" == *'<small class="asking">needs your answer</small>'* ]]
+  [[ "$output" == *"href=\"/run?id=$id\">Needs your answer</a>"* ]]
+  [[ "$output" != *'>Plan</button>'* ]]
+  run act repo=0 do=start "item=$ITEM"
+  [[ "$output" == "303 $U/ask?repo=0&item=$ITEM&err="* ]]
+  calls=$(grep -c -- '--end--' "$T/claude.args")
+  # save one of two: stored, not sent, nothing resumed
+  run act repo=0 do=answer "item=$ITEM" 'q[1.1][pick][]=2' 'q[1.1][text]=only for <prod>'
+  [[ "$output" == "303 $U/ask?repo=0&item=$ITEM&msg=Saved"* ]]
+  [ "$(bash "$FODO" questions "$f" get 1.1)" = $'Redis & co\nonly for <prod>' ]
+  grep -qx 'asking: 2' "$f"
+  [ "$(grep -c -- '--end--' "$T/claude.args")" = "$calls" ]
+  run curl -s "$U/ask?repo=0&item=$ITEM"
+  [[ "$output" == *'1 of 2 answered'* ]]
+  [[ "$output" == *'name="q[1.1][pick][]" value="2" checked'*'value="only for &lt;prod&gt;"'* ]]
+  # send with one still open is refused
+  run act repo=0 do=answer "item=$ITEM" send=1
+  [[ "$output" == "303 $U/ask?repo=0&item=$ITEM&err="*"still%20open"* ]]
+  grep -q '"sent": null' "$j"
+  # answer the last one with "you decide" and send: the round closes and the same session is resumed
+  run act repo=0 do=answer "item=$ITEM" 'q[1.2][decide]=1' send=1
+  [[ "$output" == "303 $U/run?id=$id" ]]
+  wait_run "$id"
+  ! grep -q '^asking' "$f"
+  ! grep -q '"sent": null' "$j"
+  [ "$(bash "$FODO" questions "$f" get 1.2)" = "you decide" ]
+  session=$(sed -n 's/^session=//p' "$TODO_REGISTRY_DIR/runs/$id/meta")
+  [[ "$(cat "$T/claude.args")" == *"--end--"$'\n'"-p"$'\n'"--resume"$'\n'"$session"$'\n'*$'\n'"--"$'\n'"The answers to your questions are stored."*"--end--" ]]
+  run curl -s "$U/run?id=$id"
+  [[ "$output" == *'log-you'*'/fodo:plan'*'log-you'*'The answers to your questions are stored.'* ]]
+  # the sent round stays readable, with the taken option marked
+  run curl -s "$U/ask?repo=0&item=$ITEM"
+  [[ "$output" == *'Round 1 · plan · asked '*' · sent '* ]]
+  [[ "$output" == *'<li class="not-taken">'*'<b>SQLite</b>'*'<li class="taken">'*'<b>Redis &amp; co</b>'* ]]
+  [[ "$output" == *'You decide (Claude used its recommendation)'* ]]
+  [[ "$output" == *'No open questions.'* ]]
+  run curl -s "$U/?repo=0"
+  [[ "$output" == *'<div class="rounds"><h4>Questions</h4>'*'Round 1 · plan'* ]]
+}
+
+@test "an open round without a run on this machine can be answered; sending starts a new session" {
+  kanban_fixture
+  bash "$WEB" >/dev/null
+  f="$T/repo/docs/todo/$ITEM"
+  ask_hook; ( cd "$T/repo" && sh "$T/claude.hook" )                 # as if another machine had asked
+  grep -qx 'asking: 2' "$f"
+  [ ! -d "$TODO_REGISTRY_DIR/runs" ]
+  run curl -s "$U/?repo=0"
+  [[ "$output" == *"href=\"/ask?repo=0&amp;item=$ITEM\">Needs your answer</a>"* ]]
+  run act repo=0 do=answer "item=$ITEM" 'q[1.1][pick][]=decide' 'q[1.2][text]=cache' send=1
+  [[ "$output" == "303 $U/run?id="* ]]
+  id=$(run_id "$output"); wait_run "$id"
+  [[ "$(cat "$T/claude.args")" == "-p"$'\n'"--session-id"*$'\n'"--"$'\n'"/fodo:plan $ITEM"$'\n'"--end--" ]]
+  [[ "$(cat "$T/claude.args")" == *"--model"$'\n'"fable"$'\n'* ]]      # config defaults
+  # a session whose transcript is gone cannot take a message, and a later round then starts a new session too
+  rm -rf "$CLAUDE_CONFIG_DIR/projects"
+  run act do=message "id=$id" text=hello
+  [[ "$output" == "303 $U/run?id=$id&err="*"no%20longer%20be%20resumed"* ]]
+  ask_hook; ( cd "$T/repo" && sh "$T/claude.hook" )
+  run act repo=0 do=answer "item=$ITEM" 'q[2.1][pick][]=1' 'q[2.2][decide]=1' send=1
+  [[ "$output" == "303 $U/run?id="* ]]
+  [ "$(run_id "$output")" != "$id" ]
+  wait_run "$(run_id "$output")"
+}
+
+@test "a message resumes an ended session; /runs lists the sessions of every repo" {
+  kanban_fixture
+  mkdir -p "$T/other/docs/todo"
+  printf -- '---\ntitle: Other thing\nsize: small\n---\n\n# Other thing\n' > "$T/other/docs/todo/2026-01-07.bug.other-thing.md"
+  printf '"%s","otherrepo","2026-01-01","2026-01-01"\n' "$T/other" >> "$TODO_REGISTRY_DIR/repos.csv"
+  bash "$WEB" >/dev/null
+  run curl -s "$U/runs"
+  [[ "$output" == *'No sessions started from the dashboard yet.'* ]]
+  k=$(curl -s "$U/" | sed -n "s/.*?repo=\([0-9]*\)'*\"*>*kanbanrepo.*/\1/p" | head -1); [ -n "$k" ] || k=0
+  o=$((1 - k))
+  run act "repo=$k" do=plan "item=$ITEM"
+  id=$(run_id "$output"); wait_run "$id"
+  run act do=message "id=$id" 'text=also rename "that" $(touch '"$T"'/pwned)'
+  [[ "$output" == "303 $U/run?id=$id" ]]
+  wait_run "$id"
+  [ ! -e "$T/pwned" ]
+  [[ "$(cat "$T/claude.args")" == *"--resume"*$'\n'"--"$'\n''also rename "that" $(touch '"$T"'/pwned)'$'\n'"--end--" ]]
+  run act do=message "id=$id" 'text=--model x -p'                       # looks like options, is only a message
+  [[ "$output" == "303 $U/run?id=$id" ]]
+  wait_run "$id"
+  [[ "$(cat "$T/claude.args")" == *$'\n'"--"$'\n'"--model x -p"$'\n'"--end--" ]]
+  run act do=message "id=$id" 'text=  '
+  [[ "$output" == *"&err="* ]]
+  echo 'sleep 30' > "$T/claude.hook"
+  run act "repo=$o" do=start item=2026-01-07.bug.other-thing.md
+  id2=$(run_id "$output")
+  run curl -s "$U/runs"
+  [[ "$output" == *'<meta http-equiv="refresh" content="15">'* ]]
+  [[ "$output" == *'1 working'* ]]
+  # cards in chapters, working above ended; the repo name on every card; the command sets the card's colour class
+  [[ "$output" == *'run-chapter working">Working <small>(1)</small>'*'class="run-grid"'*'class="card run-card cmd-start state-working"'*'otherrepo</a>'*'<mark class="cmd">start</mark>'*"href=\"/run?id=$id2\">Other thing</a>"*'run-chapter ended">Ended <small>(1)</small>'*'class="card run-card cmd-plan state-ended"'*'kanbanrepo</a>'*'<mark class="cmd">plan</mark>'*"href=\"/run?id=$id\">Backlog thing</a>"*'stub says'* ]]
+  [ "$(grep -o 'class="run-repo"' <<< "$output" | wc -l)" -eq 2 ]
+  run curl -s "$U/"
+  [[ "$output" == *'Runs <small>1</small>'* ]]
+  # the plan and start runs of one item sit together, plan first, although another item's run came in between
+  run act do=stop "id=$id2"
+  rm -f "$T/claude.hook"
+  run act "repo=$k" do=start "item=$ITEM"
+  id3=$(run_id "$output"); wait_run "$id3"
+  run curl -s "$U/runs"
+  [[ "$output" == *"href=\"/run?id=$id\">Backlog thing</a>"*"href=\"/run?id=$id3\">Backlog thing</a>"*"href=\"/run?id=$id2\">Other thing</a>"* ]]
+  [[ "$output" == *'cmd-plan state-ended'*'cmd-start state-ended'*'cmd-start state-stopped'* ]]
+  [[ "$output" != *'run-chapter working'* ]] && [[ "$output" == *'Ended <small>(3)</small>'* ]]
+}
+
+@test "runs page: sessions that wait for your answer come first, then working, then ended" {
+  kanban_fixture
+  mkdir -p "$T/other/docs/todo"
+  printf -- '---\ntitle: Other thing\nsize: small\n---\n\n# Other thing\n' > "$T/other/docs/todo/2026-01-07.bug.other-thing.md"
+  printf '"%s","otherrepo","2026-01-01","2026-01-01"\n' "$T/other" >> "$TODO_REGISTRY_DIR/repos.csv"
+  bash "$WEB" >/dev/null
+  k=$(curl -s "$U/" | sed -n "s/.*?repo=\([0-9]*\)'*\"*>*kanbanrepo.*/\1/p" | head -1); [ -n "$k" ] || k=0
+  o=$((1 - k))
+  run act "repo=$k" do=done item=2026-01-03.bug.busy-thing.md           # ends
+  wait_run "$(run_id "$output")"
+  ask_hook
+  run act "repo=$k" do=plan "item=$ITEM"                                 # asks, the oldest of the two below
+  id=$(run_id "$output"); wait_run "$id"
+  echo 'sleep 30' > "$T/claude.hook"
+  run act "repo=$o" do=start item=2026-01-07.bug.other-thing.md          # works, the newest
+  run curl -s "$U/runs"
+  [[ "$output" == *'1 working'*'1 needs your answer'* ]]
+  [[ "$output" == *'run-chapter asking">Needs your answer <small>(1)</small>'*'cmd-plan state-asking'*'Backlog thing'*'run-chapter working">Working <small>(1)</small>'*'cmd-start state-working'*'Other thing'*'run-chapter ended">Ended <small>(1)</small>'*'cmd-done state-ended'*'Busy thing'* ]]
+}
+
+@test "edit saves through the helper, refuses a stale copy and keeps the text" {
+  kanban_fixture
+  bash "$WEB" >/dev/null
+  f="$T/repo/docs/todo/$ITEM"
+  run curl -s "$U/edit?repo=0&item=$ITEM"
+  [[ "$output" == *'<textarea name="body"'*'# Backlog thing'*'Please do the &lt;backlog&gt; thing.'* ]]
+  [[ "$output" != *'size: small'* ]]
+  [[ "$output" != *'http-equiv="refresh"'* ]]
+  hash=$(sed -n 's/.*name="hash" value="\([0-9a-f]*\)".*/\1/p' <<< "$output")
+  [ "$hash" = "$(shasum "$f" | cut -d' ' -f1)" ]
+  run act repo=0 do=edit "item=$ITEM" "hash=$hash" $'body=# Renamed <thing>\r\n\r\n## Request\r\nNew text with $(touch '"$T"$'/pwned) and "quotes".\r\n'
+  [[ "$output" == "303 $U/?repo=0&msg=Saved"* ]]
+  [ ! -e "$T/pwned" ]
+  grep -qx 'title: Renamed <thing>' "$f"
+  grep -qx 'size: small' "$f"
+  grep -qxF 'New text with $(touch '"$T"'/pwned) and "quotes".' "$f"
+  ! grep -q $'\r' "$f"
+  grep -qF '[Renamed <thing>](2026-01-01.feature.backlog-thing.md)' "$T/repo/docs/todo/index.md"
+  # the old hash is stale now: nothing is written and the form comes back with the text that was sent
+  run act repo=0 do=edit "item=$ITEM" "hash=$hash" $'body=# Lost?\n\nmy long text'
+  [[ "$output" == "200 " ]]
+  grep -q 'changed on disk' "$T/act.out"
+  grep -q 'my long text' "$T/act.out"
+  grep -qx 'title: Renamed <thing>' "$f"
+  run act repo=0 do=edit "item=$ITEM" "hash=$(shasum "$f" | cut -d' ' -f1)" 'body=no heading'
+  [[ "$output" == "200 " ]]
+  grep -q 'needs a .*# &lt;title&gt;.* heading' "$T/act.out"
+}
+
+@test "skip, someday, back to backlog, wait and resume go through the helper" {
+  kanban_fixture
+  bash "$WEB" >/dev/null
+  d="$T/repo/docs/todo"
+  run act repo=0 do=someday "item=$ITEM"
+  [[ "$output" == "303 $U/?repo=0&msg=Parked"* ]]
+  [ -f "$d/someday/$ITEM" ]
+  run act repo=0 do=planned "item=$ITEM"
+  [ -f "$d/$ITEM" ]
+  run act repo=0 do=skip "item=$ITEM" 'reason='
+  [[ "$output" == *"&err="* ]]
+  [ -f "$d/$ITEM" ]
+  run act repo=0 do=skip "item=$ITEM" 'reason=not <needed> any more'
+  [[ "$output" == "303 $U/?repo=0&msg=Skipped"* ]]
+  [ "$(tail -1 "$d/skipped/$ITEM")" = "not <needed> any more" ]
+  grep -q '^| 1  |.*backlog-thing' "$d/skipped/index.md"
+  run act repo=0 do=wait item=2026-01-03.bug.busy-thing.md 'reason=the "client"'
+  grep -qx "waiting_on: \"the 'client'\"" "$d/busy/2026-01-03.bug.busy-thing.md"
+  run act repo=0 do=resume-wait item=2026-01-03.bug.busy-thing.md
+  ! grep -q '^waiting_on' "$d/busy/2026-01-03.bug.busy-thing.md"
+  run act repo=0 do=someday item=2026-01-03.bug.busy-thing.md        # the helper's stage rules still hold
+  [[ "$output" == *"&err="*"only%20planned%20or%20plan"* ]]
+  [ ! -f "$T/claude.args" ]
+}
+
+@test "add, done and commit start their commands; /diff shows the working tree, escaped" {
+  kanban_fixture
+  ( cd "$T/repo" && git init -q && git config user.email t@example.com && git config user.name t && echo 'old <line>' > a.txt && git add a.txt && git commit -qm init && echo 'new <line>' > a.txt && echo x > untracked.txt )
+  bash "$WEB" >/dev/null
+  run curl -s "$U/diff?repo=0"
+  [[ "$output" == *'<pre class="status">'*' M a.txt'*'?? untracked.txt'* ]]
+  [[ "$output" == *'<span class="del">-old &lt;line&gt;</span>'*'<span class="add">+new &lt;line&gt;</span>'* ]]
+  [[ "$output" == *'<span class="file">diff --git a/a.txt b/a.txt</span>'* ]]
+  [[ "$output" == *'name="do" value="commit"'*'name="subject"'*'<option value="as-proposed">as proposed</option>'*'<option value="none">no bump</option>'* ]]
+  [[ "$output" != *'http-equiv="refresh"'* ]]
+  run act repo=0 do=commit 'subject=feat: add  x' bump=minor
+  id=$(run_id "$output"); wait_run "$id"
+  a=$(cat "$T/claude.args")
+  [[ "$a" == *$'\n'"--"$'\n'"/fodo:commit feat: add x"$'\n'"--end--" ]]
+  [[ "$a" == *'the user chose the bump level "minor"'* ]]
+  [[ "$a" == *"--permission-mode"$'\n'"auto"* ]]
+  rm "$T/claude.args"
+  run act repo=0 do=add 'text=the login page is "slow"' quick=1 model=opus subagents=1
+  id=$(run_id "$output"); wait_run "$id"
+  a=$(cat "$T/claude.args")
+  [[ "$a" == *$'\n'"--"$'\n''/fodo:add --quick the login page is "slow"'$'\n'"--end--" ]]
+  [[ "$a" == *"--model"$'\n'"opus"* ]] && [[ "$a" != *"--disallowedTools"* ]]
+  run act repo=0 do=add 'text='
+  [[ "$output" == *"&err="* ]]
+  rm "$T/claude.args"
+  run act repo=0 do=done item=2026-01-03.bug.busy-thing.md
+  id=$(run_id "$output"); wait_run "$id"
+  [[ "$(cat "$T/claude.args")" == *$'\n'"--"$'\n'"/fodo:done 2026-01-03.bug.busy-thing.md"$'\n'"--end--" ]]
+  # a repo without changes
+  ( cd "$T/repo" && git add -A && git commit -qm all )
+  run curl -s "$U/diff?repo=0"
+  [[ "$output" == *'Nothing changed since the last commit.'* ]]
+  [[ "$output" != *'name="do" value="commit"'* ]]
+}
+
+@test "config stores model, mode and subagents per command and rejects unknown values" {
+  kanban_fixture
+  bash "$WEB" >/dev/null
+  run curl -s "$U/config"
+  [[ "$output" == *'<code>/fodo:plan</code>'*'name="model_plan"'*'<option selected>fable</option>'*'name="mode_plan"'*'value="acceptEdits" selected'*'name="sub_plan" value="1" checked'* ]]
+  [[ "$output" != *'bypassPermissions'* ]]
+  run curl -s -o /dev/null -w '%{http_code}' -H "Origin: $U" -d "token=$(tok)" -d form_runs=1 \
+    -d 'model_plan=opus&mode_plan=auto&model_start=gpt&mode_start=bypassPermissions&sub_start=1&sub_done=1' "$U/config"
+  [ "$output" = 303 ]
+  run php -r '$c = json_decode(file_get_contents($argv[1]), true)["runs"]; echo json_encode([$c["plan"], $c["start"], $c["done"]]);' "$TODO_REGISTRY_DIR/config.json"
+  [ "$output" = '[{"model":"opus","mode":"auto","subagents":false},{"model":"opus","mode":"auto","subagents":true},{"model":"sonnet","mode":"auto","subagents":true}]' ]
+  run curl -s "$U/?repo=0"
+  [[ "$output" == *'name="do" value="plan"'*'<option selected>opus</option>'* ]]
+  run act repo=0 do=plan "item=$ITEM"
+  wait_run "$(run_id "$output")"
+  [[ "$(cat "$T/claude.args")" == *"--model"$'\n'"opus"$'\n'"--permission-mode"$'\n'"auto"* ]]
+  [[ "$(cat "$T/claude.args")" == *"--disallowedTools"$'\n'"Agent"* ]]
+}
+
+@test "docs no longer say the dashboard is read-only or runs one command" {
+  root="$BATS_TEST_DIRNAME/.."
+  ! grep -rn 'only command the dashboard runs' "$root/plugins/fodo/PRIVACY.md" "$root/plugins/fodo/README.md" "$root/plugins/fodo/dashboard/index.php"
+  ! grep -n 'read-only kanban' "$root/plugins/fodo/README.md" "$root/plugins/fodo/dashboard/index.php"
+  ! grep -n 'The dashboard only reads files' "$root/plugins/fodo/dashboard/faq.md"
 }

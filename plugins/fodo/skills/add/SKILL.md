@@ -52,7 +52,8 @@ happens, so there is no two-minute offer (step 6).
 6. **Two-minute rule.** Only for a newly written item (not the append case) that is trivial: size
    `small`, exactly one file in `files:`, about 10 changed lines or fewer, no open question in the
    Analysis and no new test needed. The offer depends on the sizing in step 2, so items added without
-   it never get one. Skip this step when the user asked to defer ("for later", "later", "note this",
+   it never get one. Skip this step in a headless session started by the dashboard (see "Headless
+   runs (dashboard)" in the conventions) and when the user asked to defer ("for later", "later", "note this",
    "remind me", "someday", "backlog", "don't do it now", `--later`) or added several items at once.
    Ask with AskUserQuestion, "This looks like a two-minute item. Do it now?", with the options
    "Do it now (Recommended)" (implement, verify and archive it to `done/` now) and "Keep it filed"

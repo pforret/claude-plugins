@@ -36,7 +36,11 @@ valet_config() { # valet_config <tld> [sites-path]
   [ "$(readlink "$FODO_VALET_HOME/Sites/fodo")" = "$TODO_REGISTRY_DIR/dashboard" ]
   [ "$(readlink "$TODO_REGISTRY_DIR/dashboard")" = "$DASH" ]
   [ "$(cat "$TODO_REGISTRY_DIR/claude-bin")" = "$T/bin/claude" ]
+  [ "$(cat "$TODO_REGISTRY_DIR/path")" = "$PATH" ]   # PHP-FPM has no PATH; sessions started by the dashboard use this one
   [ -f "$FODO_VALET_HOME/Sites/fodo/index.php" ]
+  run bash "$V" unlink
+  [ "$output" = "unlinked" ]
+  [ ! -e "$TODO_REGISTRY_DIR/path" ]
 }
 
 @test "link is idempotent, status reports it, unlink removes everything" {

@@ -74,6 +74,12 @@ inside a repo. Run as `fodo`, it never creates `docs/todo/` by itself: in a repo
 | `fodo wait <file> <reason>` | mark a busy item as waiting for something |
 | `fodo resume <file>` | clear the waiting marker |
 | `fodo retype <file> <bug\|change\|feature>` | correct the type of a quick item (renames it, prints the new path) |
+| `fodo edit <file>` | replace the item's text below the frontmatter with stdin; the `# heading` sets the title |
+| `fodo skip <file> [reason]` | record the reason (or stdin) under `## Skipped` and move the item to `skipped/` |
+| `fodo ask <file> <round.json>` | headless sessions: store a round of questions in the item's `<name>.json` (needs PHP) |
+| `fodo answer <file> <id> [--pick <k>]… [--decide]` | answer one question of the open round; free text on stdin |
+| `fodo send <file>` | close the open round once every question has an answer |
+| `fodo questions <file> [open\|get <id>\|json]` | every round as text; `open`: number of open questions (exit 1 when no round is open); `get 1.2`: one answer |
 | `fodo stale [--planned <days>] [--busy <days>]` | stale backlog, plan and busy items (used by `/fodo:review`); read-only |
 | `fodo session` | busy items, decision count and the gotchas whose file is in your diff; `/fodo:list`, `/fodo:add` and `/fodo:start` run it first; read-only |
 | `fodo decide <title> [--item <file>] [--by <skill>]` | write a decision skeleton into `decisions/` and print its path |
@@ -150,16 +156,39 @@ Without `claude` on the PATH it prints the command to run instead.
   and are listed after the active ones in the busy panel. Each repo card shows a badge for the Claude Code sessions running
   in that repo ("agent working" or "agent idle"). The busy panel also lists sessions in repos that
   have no busy item. The overview reloads itself every minute; the `/config` page does not.
-- A repo's page (click its name) shows its items as a read-only kanban board: Backlog → Plan → Busy
+- A repo's page (click its name) shows its items as a kanban board: Backlog → Plan → Busy
   (with `?all=1` also Someday on the left, and Done → Skipped, the 10 latest of each). Click a card to open its details beside the board
-  (`?repo=1#B1`): file, dates, the `/fodo:` command that moves it on and the whole item, rendered.
+  (`?repo=1#B1`): file, dates, the buttons of its stage and the whole item, rendered.
   `Table view` switches to the full tables.
+- **Work from the dashboard, without a terminal.** The buttons run the same skills you would type:
+  - *Plan*, *Start* and *Done* on an item, *Add item* on the repo's page and *Commit* on its
+    changes page start a Claude Code session in the background (`/fodo:plan`, `/fodo:start`,
+    `/fodo:done`, `/fodo:add`, `/fodo:commit`). Each button has a model select and a subagents
+    checkbox; the defaults and the permission mode per command are on `/config` (plan and add:
+    `acceptEdits`, the others `auto`; proposed models: fable for plan, opus for start, sonnet for the rest).
+  - *Edit*, *Skip*, *Someday*, *Back to backlog*, *Wait* and *Resume* change the item directly.
+  - One session works per repo at a time.
+- **Questions.** A background session cannot show Claude's question dialog. It stores its questions
+  next to the item, in `<item>.json`, and stops; the item then shows "needs your answer". Answer
+  on the session's page: pick options, type a text, or choose "You decide" to take Claude's
+  recommendation. *Save* keeps the round open, so you can come back later; *Send answers* closes
+  it and the session continues. The file keeps every round with its options and your answers:
+  `fodo questions <item> open` tells whether something is open, `fodo questions <item> get 1.2`
+  prints one answer.
+- `/runs` (the Runs button) lists the sessions started from the dashboard, of all repos: working,
+  waiting for your answer, ended. Click one to follow it: what Claude says, each tool call and its
+  output, refused tool calls, your own prompts, each in its own colour. Claude's thinking is not in
+  the output; the log only shows that it thought and for how many tokens. A working session
+  reloads every 5 seconds and can be stopped; an ended one takes a message that continues the
+  same conversation.
+- *Changes & commit* on a repo's page shows `git status` and `git diff` of its working tree, so
+  you can review what a session did before you click Done or Commit.
 - The `?` icon in the top bar opens `/faq`: why the list lives in `docs/todo/`, the happy path, the
   ID forms and every command in detail.
 - `/agents` (the Agents button) is a web version of `claude agents`: every Claude Code session on
   this machine, grouped by state (needs input, working, idle, completed) or by repo, with the busy
   item of the session's repo. Click a session to see its title, last prompt and last reply. The page
-  is read-only and reloads itself every 15 seconds.
+  only shows them and reloads itself every 15 seconds.
 - Repos with nothing in backlog, plan or busy are hidden behind a "Show n empty repos" button.
 - `/config` (the gear icon) sets the header font, the body font and the color scheme: Light Colors,
   Light Monochrome, Dark Colors or Dark Monochrome. The fonts are system fonts, with Futura for
@@ -168,7 +197,9 @@ Without `claude` on the PATH it prints the command to run instead.
 ## What this plugin runs and writes
 
 - **Bash helper** `scripts/fodo.sh`, run by Claude in your repo: creates and moves files under
-  `docs/todo/` (with `git mv` when the file is tracked) and rewrites the `index.md` files. For
+  `docs/todo/` (with `git mv` when the file is tracked) and rewrites the `index.md` files. Its
+  question commands (`ask`, `answer`, `send`, `questions`) run `scripts/questions.php`, which
+  reads and writes the `<item>.json` files; they are the only helper commands that need PHP. For
   `/fodo:review` it reads `git log` of the files an item lists. Only `/fodo:commit` commits and tags, and only when you run it; nothing in fodo ever pushes.
 - **No hooks.** `fodo.sh session` (run by `/fodo:list`, `/fodo:add` and `/fodo:start`) reads
   `docs/todo/busy/`, `docs/todo/.current`, `decisions/` and `git status` of the current repo and
@@ -189,22 +220,44 @@ Without `claude` on the PATH it prints the command to run instead.
 - **Valet site** `scripts/valet.sh` (`/fodo:valet`): never runs `valet` or `sudo`. It creates the
   symlinks `~/.config/valet/Sites/fodo` → `~/.claude/todo/dashboard` → the plugin's `dashboard/`
   (the same link `valet link fodo` makes) and writes the absolute path of `claude` to
-  `~/.claude/todo/claude-bin` for the agents page. The other helpers re-point
+  `~/.claude/todo/claude-bin` and your shell's PATH to `~/.claude/todo/path`. The other helpers re-point
   `~/.claude/todo/dashboard` at the current plugin version when it exists. `unlink` removes all three;
   `unlink-todolist` removes an old `todolist` Valet link into `~/.claude/skills/todo` after you confirm.
 - **Command link** `scripts/cli.sh` (`/fodo:cli`): never runs `sudo` and never edits your shell
   profile. It creates the symlinks `<chosen dir>/fodo` → `~/.claude/todo/fodo.sh` → the plugin's
   `scripts/fodo.sh` and writes the installed path to `~/.claude/todo/cli-bin`. It refuses to replace
   a `fodo` it did not make. `unlink` removes all three.
-- **Agents page** `/agents`: runs one command, `claude agents --json --all`, each time the page
-  loads (no shell, 5-second timeout; point it at another binary with `FODO_CLAUDE_BIN`). This is
-  the only command the dashboard runs. The binary is your locally installed Claude Code CLI: the
+- **Agents page** `/agents`: runs `claude agents --json --all` each time the page
+  loads (no shell, 5-second timeout; point it at another binary with `FODO_CLAUDE_BIN`).
+  The binary is your locally installed Claude Code CLI: the
   path stored in `~/.claude/todo/claude-bin` is used only when it is an absolute path to an
   executable named `claude`. Nothing is downloaded and no fetched code is ever executed. When you open a session, it reads the last 512 KB of that
   session's transcript under `~/.claude/projects/` to show its title, last prompt and last reply.
   Nothing is stored.
-- **Dashboard settings** `~/.claude/todo/config.json`: written by `/config` when you save (scheme
-  and fonts). Saves are refused unless they come from the dashboard's own origin. The browser keeps
+- **Dashboard actions** (POST `/act`): the buttons run exactly four programs, each as an argument
+  list without a shell: `bash scripts/fodo.sh` (every item change: edit, skip, moves, wait,
+  answers), `bash scripts/agent.sh` (starts, resumes and stops sessions), the `claude` CLI that
+  `agent.sh` launches, and `git` (`status --short` and `diff HEAD` for the changes page). Nothing
+  from a registered repo is included or executed by the dashboard itself. What you type (item
+  text, answers, messages, a commit subject) never passes through a shell.
+- **Sessions** `scripts/agent.sh`: runs `claude -p "/fodo:<command> <item>"` detached in the repo,
+  with `--plugin-dir` pointing at this plugin, your chosen model, the permission mode from
+  `/config` (`acceptEdits` or `auto`; `bypassPermissions` is never offered) and an allowlist for
+  this plugin's own scripts and files. It writes `~/.claude/todo/runs/<run-id>/` (`meta`, the
+  prompts, `out.jsonl` with the session's output, `err.log`) and removes runs older than 30 days.
+  Stopping the dashboard does not stop a session; the Stop button on its page does.
+- **Guard**: every request must name this machine (`127.0.0.1`, `localhost`, `[::1]` or
+  `fodo.<your Valet tld>`); anything else gets a 403, which stops DNS-rebinding pages. Every POST
+  must carry the secret of `~/.claude/todo/token` (created on first use, mode 600) and come from
+  the dashboard's own origin. Repos are addressed by their registry index, items by a validated
+  filename, sessions by a validated id; no request value is used as a path.
+- **PATH for sessions** `~/.claude/todo/path`: written by `/fodo:web` and `/fodo:valet` with the
+  PATH of your shell, because Valet's PHP has none. Run `/fodo:valet` once more after updating to
+  this version (and whenever your PATH changes); without the file, sessions started from
+  `fodo.test` only find the tools in the usual system and Homebrew folders.
+- **Dashboard settings** `~/.claude/todo/config.json`: written by `/config` when you save (scheme,
+  fonts, and the model, permission mode and subagents default per command). Saves need the token
+  and the dashboard's own origin. The browser keeps
   the "show empty repos" choice in local storage.
 - **No network access**: the plugin and the dashboard send nothing anywhere and load no external
   fonts, scripts or images.

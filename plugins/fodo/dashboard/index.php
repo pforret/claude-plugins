@@ -8,8 +8,19 @@
  * Live Claude Code sessions (~/.claude/sessions/<pid>.json, process checked with signal 0) show as agent badges;
  * the overview reloads itself every minute (meta refresh, no JS network calls).
  * /config picks the header/body font (system fonts only) and the color scheme, stored in ~/.claude/todo/config.json.
- * /agents lists Claude Code sessions from `claude agents --json --all` (the only command the dashboard runs; no shell,
- * 5 s timeout) and, for the selected session, peeks at the tail of its transcript (~/.claude/projects/<dir>/<id>.jsonl).
+ * /agents lists Claude Code sessions from `claude agents --json --all` (no shell, 5 s timeout) and, for the selected
+ * session, peeks at the tail of its transcript (~/.claude/projects/<dir>/<id>.jsonl).
+ *
+ * The dashboard also changes things, always through POST /act: every item has buttons for its stage (plan, start, done,
+ * edit, skip, someday, wait), a repo page can add an item, /diff shows the working tree and commits. Buttons that need
+ * Claude start a detached headless session (scripts/agent.sh → `claude -p "/fodo:<cmd> …"`); /runs lists those sessions,
+ * /run?id= shows one (its log from ~/.claude/todo/runs/<id>/out.jsonl, the open questions as a form, a message box),
+ * /ask?repo=&item= answers an item's questions (scripts/questions.php, the item's <name>.json sidecar) without a run.
+ * It executes exactly four programs, each as an argument array without a shell: the claude CLI, bash scripts/agent.sh,
+ * bash scripts/fodo.sh (every item change; PHP never writes an item or index itself) and git (status and diff).
+ * Guard: every request must be for this machine's host names (host_allowed: the defence against DNS rebinding), every POST
+ * carries the secret token of ~/.claude/todo/token and is same-origin. Repos are addressed by registry index, items by
+ * validated filename, runs by validated id; no request value is ever used as a path.
  * No dependencies; nothing from the registered repos is ever included or executed.
  */
 declare(strict_types=1);
@@ -29,6 +40,20 @@ $urlPath    = (string) parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
 $configView = rtrim($urlPath, '/') === '/config';
 $agentsView = rtrim($urlPath, '/') === '/agents';
 $faqView    = rtrim($urlPath, '/') === '/faq';
+$runsView   = rtrim($urlPath, '/') === '/runs';  // every headless session started here
+$runView    = rtrim($urlPath, '/') === '/run';   // one session: log, questions, message
+$askView    = rtrim($urlPath, '/') === '/ask';   // an item's questions, without a run
+$editView   = rtrim($urlPath, '/') === '/edit';  // an item's text
+$diffView   = rtrim($urlPath, '/') === '/diff';  // a repo's working tree, commit
+$actView    = rtrim($urlPath, '/') === '/act';   // POST only: every change
+require_once dirname(__DIR__) . '/scripts/questions.php'; // q_*(): the question sidecars; reading only, writes go through fodo.sh
+
+// before anything else: only this machine's host names are served (see host_allowed)
+if (!host_allowed((string) ($_SERVER['HTTP_HOST'] ?? ''), $home)) {
+    http_response_code(403);
+    header('Content-Type: text/plain; charset=utf-8');
+    exit('host not allowed');
+}
 
 /**
  * selectable fonts: key => [label, CSS font stack], grouped for the <select>. All are macOS fonts that every browser can use
@@ -100,6 +125,7 @@ function clean_config(array $in): array
             $out[$k] = $in[$k];
         }
     }
+    $out['runs'] = clean_runs($in); // model, permission mode and subagents per command the dashboard can start
     return $out;
 }
 
@@ -371,6 +397,7 @@ function items(string $dir): array
             'someday_at' => $fm['someday_at'] ?? '',
             'waiting_on' => $fm['waiting_on'] ?? '',
             'waiting_since' => $fm['waiting_since'] ?? '',
+            'asking' => $fm['asking'] ?? '', // questions in the open round of its <name>.json (fodo.sh ask)
         ];
     }
     return $list;
@@ -516,8 +543,13 @@ function render_table(array $items, string $prefix, string $stage): string
 }
 
 /** side panel with one item's facts and rendered body; shown by CSS when its id is the URL fragment */
-function render_item_detail(string $anchor, string $id, string $stage, array $it, array $facts, string $w): string
+function render_item_detail(string $anchor, string $id, string $stage, array $it, array $facts, string $w, string $actions = ''): string
 {
+    try {
+        $rounds = render_rounds(q_load($it['file']), true);
+    } catch (QuestionError $e) {
+        $rounds = '<p class="notice error">' . e($e->getMessage()) . '</p>';
+    }
     $h = '<article class="card peek item-detail ' . e($stage) . $w . '" id="' . e($anchor) . '">'
        . '<div class="head"><h2><mark class="stage-' . e($stage) . $w . '">' . e($id) . '</mark>' . e($it['title']) . '</h2>'
        . '<a class="close" href="#" aria-label="Close">&times;</a>'
@@ -526,15 +558,17 @@ function render_item_detail(string $anchor, string $id, string $stage, array $it
     foreach ($facts as [$label, $html]) {
         $h .= '<dt>' . e($label) . '</dt><dd>' . $html . '</dd>';
     }
-    return $h . '</dl><div class="md">' . md_html(item_body($it['file'])) . '</div></div></article>';
+    return $h . '</dl>' . $actions . '<div class="md">' . md_html(item_body($it['file'])) . '</div>'
+        . ($rounds !== '' ? '<div class="rounds"><h4>Questions</h4>' . $rounds . '</div>' : '') . '</div></article>';
 }
 
 /**
- * read-only kanban board for the repo detail page: one column per stage in lifecycle order, compact cards
- * linking to #<ID>; the matching detail panel (facts, next /fodo: command, rendered body) opens beside the board.
- * Done/skipped show the 10 most recent.
+ * kanban board for the repo detail page: one column per stage in lifecycle order, compact cards linking to #<ID>;
+ * the matching detail panel (facts, the action forms of its stage, rendered body, question rounds) opens beside the board.
+ * Done/skipped show the 10 most recent. No drag and drop: items move through the buttons (POST /act).
+ * @param array{idx:int,repo:string,config:array,working:?array} $ctx
  */
-function render_kanban(array $data, array $stages, ?int $gitTs, string $tableUrl): string
+function render_kanban(array $data, array $stages, ?int $gitTs, string $tableUrl, array $ctx): string
 {
     $dates = ['someday_at' => 'Parked', 'plan_at' => 'Planned', 'busy_at' => 'Started', 'done_at' => 'Done', 'skipped_at' => 'Skipped'];
     $h = '<div class="kanban">';
@@ -575,17 +609,7 @@ function render_kanban(array $data, array $stages, ?int $gitTs, string $tableUrl
                     $facts[] = ['Waiting on', e($it['waiting_on'] . ($it['waiting_since'] !== '' ? ' since ' . $it['waiting_since'] : ''))];
                 }
             }
-            $next = match ($stage) {
-                'planned' => ['/fodo:plan ' . $id, '/fodo:start ' . $id],
-                'plan'    => ['/fodo:start ' . $id],
-                'busy'    => [$w !== '' ? '/fodo:wait ' . $id . ' resume' : '/fodo:done ' . $id],
-                'someday' => ['/fodo:someday ' . $id . ' back'],
-                default   => [],
-            };
-            if ($next !== []) {
-                $facts[] = ['Next', implode(' or ', array_map(fn($c) => '<code>' . e($c) . '</code>', $next))];
-            }
-            $panels .= render_item_detail($anchor, $id, $stage, $it, $facts, $w);
+            $panels .= render_item_detail($anchor, $id, $stage, $it, $facts, $w, item_actions($stage, $it, $ctx));
             $h .= '<article class="kcard ' . e($stage) . $w . '">'
                 . '<div class="meta"><mark class="stage-' . e($stage) . $w . '">' . e($id) . '</mark>'
                 . '<small class="type type-' . e($it['type']) . '">' . e($it['type']) . '</small>'
@@ -593,7 +617,8 @@ function render_kanban(array $data, array $stages, ?int $gitTs, string $tableUrl
                 . ($it['confidence'] !== '' ? '<span class="conf">' . e($it['confidence']) . '/10</span>' : '')
                 . '<time>' . e($it['date']) . '</time></div>'
                 . '<a class="title" href="#' . e($anchor) . '">' . e($it['title']) . '</a>'
-                . ($stage === 'busy' ? waiting_html($it) : '') . '</article>';
+                . ($stage === 'busy' ? waiting_html($it) : '')
+                . ($it['asking'] !== '' ? ' <small class="asking">needs your answer</small>' : '') . '</article>';
         }
         if ($hidden > 0) {
             $h .= '<p class="more"><a href="' . e($tableUrl) . '">+' . $hidden . ' older, see table view</a></p>';
@@ -666,7 +691,7 @@ function agent_state(array $j): string
 /**
  * the absolute path of the user's own Claude Code CLI that /fodo:valet stored, or '' when missing
  * Accepted only when it is an absolute path to an existing executable whose basename is `claude`
- * (or `claude.exe`): the dashboard never runs anything else, and never downloads code.
+ * (or `claude.exe`): no other file is ever run as the claude CLI, and the dashboard never downloads code.
  */
 function stored_claude_bin(string $file): string
 {
@@ -681,7 +706,7 @@ function stored_claude_bin(string $file): string
  * every Claude Code session, from `claude agents --json --all` (run without a shell, with a timeout)
  * $bin is the locally installed Claude Code CLI (FODO_CLAUDE_BIN, the path stored by /fodo:valet,
  * or `claude` on the PATH). Nothing is fetched from the network and no downloaded code is executed;
- * the only external command the dashboard ever runs is this one, with fixed arguments.
+ * this command always has these fixed arguments.
  * @return array{sessions: list<array<string,mixed>>, error: ?string}
  */
 function agents_cli(string $bin, int $timeout = 5): array
@@ -907,6 +932,7 @@ function render_card(array $b, bool $showAll): string
        . e($r['name']) . '</a>'
        . ($b['ptype'] !== null ? ' ' . render_ptype($b['ptype'], 16) : '')
        . ' <span class="agent-slot" data-idx="' . $b['idx'] . '">' . render_agents($b['agents']) . '</span>'
+       . (($w = run_working(dirname($b['todo'], 2))) !== null ? ' ' . run_badge($w) : '')
        . '</h2><small title="' . e($r['path']) . '">' . e($r['path']) . '</small></div><div class="body">';
     foreach (['busy' => ['B', 'Busy'], 'plan' => ['P', 'Plan']] as $stage => [$prefix, $label]) {
         if ($b['data'][$stage] !== []) {
@@ -986,6 +1012,691 @@ function render_ptype(?array $t, int $size): string
          . '" width="' . $size . '" height="' . $size . '">';
 }
 
+// ---------------------------------------------------------------- actions: guard, commands, runs, questions
+
+/** commands the dashboard can start as a headless Claude Code session (scripts/agent.sh), with model, mode, subagents defaults */
+const RUN_DEFAULTS = [
+    'add'    => ['sonnet', 'acceptEdits', false],
+    'plan'   => ['fable',  'acceptEdits', true],
+    'start'  => ['opus',   'auto',        true],
+    'done'   => ['sonnet', 'auto',        false],
+    'commit' => ['sonnet', 'auto',        false],
+];
+const MODELS = ['fable', 'opus', 'sonnet', 'haiku'];
+/** permission modes offered for headless sessions; bypassPermissions is never offered from a browser page */
+const MODES = ['acceptEdits' => 'acceptEdits (file edits and the fodo helper; other commands are refused)', 'auto' => 'auto (Claude Code decides per command)'];
+const BUMPS = ['as-proposed' => 'as proposed', 'patch' => 'patch', 'minor' => 'minor', 'major' => 'major', 'none' => 'no bump'];
+const ITEM_RE = '/^20\d\d-\d\d-\d\d\.(bug|change|feature)\.[a-z0-9-]+\.md$/';
+const RUN_RE  = '/^\d{14}-[0-9a-f]{4}$/';
+const RUN_STATES = ['working' => 'Working', 'asking' => 'Needs your answer', 'failed' => 'Failed', 'stopped' => 'Stopped', 'ended' => 'Ended'];
+
+/**
+ * per-command run settings from config.json ("runs": {plan: {model, mode, subagents}}) or, with form_runs set, from the
+ * flat /config form fields (model_plan, mode_plan, sub_plan); unknown values fall back to the default
+ */
+function clean_runs(array $in): array
+{
+    $out = [];
+    foreach (RUN_DEFAULTS as $cmd => [$model, $mode, $sub]) {
+        $r = is_array($in['runs'][$cmd] ?? null) ? $in['runs'][$cmd] : [];
+        if (isset($in['form_runs'])) {
+            $r = ['model' => $in['model_' . $cmd] ?? null, 'mode' => $in['mode_' . $cmd] ?? null, 'subagents' => isset($in['sub_' . $cmd])];
+        }
+        $out[$cmd] = [
+            'model'     => in_array($r['model'] ?? null, MODELS, true) ? $r['model'] : $model,
+            'mode'      => is_string($r['mode'] ?? null) && isset(MODES[$r['mode']]) ? $r['mode'] : $mode,
+            'subagents' => is_bool($r['subagents'] ?? null) ? $r['subagents'] : $sub,
+        ];
+    }
+    return $out;
+}
+
+/**
+ * true when the Host header is this machine: 127.0.0.1, localhost, [::1] (any port) or fodo.<valet tld>.
+ * Checked on every request: it is the defence against DNS rebinding (a rebound page is same-origin and could read the token).
+ */
+function host_allowed(string $host, string $home): bool
+{
+    $host = strtolower(trim($host));
+    $name = (string) preg_replace('/:\d+$/', '', $host);
+    if (in_array($name, ['127.0.0.1', 'localhost', '[::1]'], true)) {
+        return true;
+    }
+    $tld = 'test';
+    foreach (array_filter([getenv('FODO_VALET_HOME') ?: null, $home . '/.config/valet', $home . '/.valet']) as $dir) {
+        if (is_file($dir . '/config.json')) {
+            $cfg = json_decode((string) @file_get_contents($dir . '/config.json'), true);
+            if (is_array($cfg) && is_string($cfg['tld'] ?? null) && preg_match('/^[a-z0-9-]+$/', $cfg['tld'])) {
+                $tld = $cfg['tld'];
+            }
+            break;
+        }
+    }
+    return $name === 'fodo.' . $tld;
+}
+
+/** the secret every POST must carry: ~/.claude/todo/token, 32 hex chars, created 0600 on first use */
+function csrf_token(): string
+{
+    global $dataDir;
+    static $token = null;
+    if ($token !== null) {
+        return $token;
+    }
+    $file = $dataDir . '/token';
+    $token = is_file($file) ? trim((string) @file_get_contents($file)) : '';
+    if (!preg_match('/^[0-9a-f]{32}$/', $token)) {
+        $token = bin2hex(random_bytes(16));
+        if (is_dir($dataDir) || @mkdir($dataDir, 0755, true)) {
+            @file_put_contents($file, $token . "\n", LOCK_EX);
+            @chmod($file, 0600);
+        }
+    }
+    return $token;
+}
+
+function token_field(): string
+{
+    return '<input type="hidden" name="token" value="' . e(csrf_token()) . '">';
+}
+
+/** every POST: the token and a same-origin Origin/Referer (when the browser sends one), else 403 */
+function post_guard(): void
+{
+    $origin = $_SERVER['HTTP_ORIGIN'] ?? $_SERVER['HTTP_REFERER'] ?? '';
+    if ($origin !== '' && parse_url($origin, PHP_URL_HOST) !== parse_url('//' . ($_SERVER['HTTP_HOST'] ?? ''), PHP_URL_HOST)) {
+        http_response_code(403);
+        exit('cross-origin request refused');
+    }
+    if (!is_string($_POST['token'] ?? null) || !hash_equals(csrf_token(), $_POST['token'])) {
+        http_response_code(403);
+        exit('missing or wrong token; reload the page and try again');
+    }
+}
+
+/** PATH for the programs the dashboard runs: the server's, then the one stored by web.sh/valet.sh (PHP-FPM has none), then the usual folders */
+function tool_path(): string
+{
+    global $dataDir;
+    $stored = is_file($dataDir . '/path') ? trim((string) @file_get_contents($dataDir . '/path')) : '';
+    return implode(':', array_filter([getenv('PATH') ?: '', $stored, '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin']));
+}
+
+/** absolute path of a program on tool_path(), or null */
+function find_bin(string $name): ?string
+{
+    foreach (array_unique(explode(':', tool_path())) as $dir) {
+        if ($dir !== '' && $dir[0] === '/' && is_file($dir . '/' . $name) && is_executable($dir . '/' . $name)) {
+            return $dir . '/' . $name;
+        }
+    }
+    return null;
+}
+
+/**
+ * run one program without a shell (argument array), with an allowlisted environment, optional stdin and a timeout.
+ * The dashboard only ever runs: the claude CLI (agents_cli), bash scripts/agent.sh, bash scripts/fodo.sh and git.
+ * @param list<string> $cmd
+ * @return array{code:int,out:string,err:string}
+ */
+function run_cmd(array $cmd, ?string $stdin = null, ?string $cwd = null, int $timeout = 20): array
+{
+    $env = ['PATH' => tool_path()];
+    foreach (['HOME', 'USER', 'TMPDIR', 'LANG', 'LC_ALL', 'CLAUDE_CONFIG_DIR', 'TODO_REGISTRY_DIR', 'FODO_CLAUDE_BIN'] as $k) {
+        if (($v = getenv($k)) !== false) {
+            $env[$k] = $v;
+        }
+    }
+    // stdin comes from a temp file, so a long text can never block on a full pipe
+    $in = tmpfile();
+    if ($in === false) {
+        return ['code' => 127, 'out' => '', 'err' => 'could not create a temp file'];
+    }
+    fwrite($in, (string) $stdin);
+    rewind($in);
+    $proc = @proc_open($cmd, [0 => $in, 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $cwd, $env);
+    if (!is_resource($proc)) {
+        fclose($in);
+        return ['code' => 127, 'out' => '', 'err' => 'could not run ' . basename($cmd[0])];
+    }
+    stream_set_blocking($pipes[1], false);
+    stream_set_blocking($pipes[2], false);
+    $out = $err = '';
+    $deadline = microtime(true) + $timeout;
+    $code = -1;
+    while (true) {
+        $out .= (string) stream_get_contents($pipes[1]);
+        $err .= (string) stream_get_contents($pipes[2]);
+        $st = proc_get_status($proc);
+        if (!$st['running']) {
+            $code = $st['exitcode'];
+            $out .= (string) stream_get_contents($pipes[1]);
+            $err .= (string) stream_get_contents($pipes[2]);
+            break;
+        }
+        if (microtime(true) > $deadline) {
+            proc_terminate($proc);
+            $err .= ($err !== '' ? "\n" : '') . basename($cmd[0]) . ' timed out after ' . $timeout . ' s';
+            $code = 124;
+            break;
+        }
+        usleep(20000);
+    }
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    fclose($in);
+    proc_close($proc);
+    return ['code' => $code, 'out' => $out, 'err' => trim($err)];
+}
+
+/** bash scripts/<script> <args>: fodo.sh (item changes, always from the repo root) and agent.sh (headless sessions) */
+function script(string $script, array $args, ?string $stdin = null, ?string $cwd = null, int $timeout = 20): array
+{
+    $bash = find_bin('bash');
+    if ($bash === null) {
+        return ['code' => 127, 'out' => '', 'err' => 'bash not found'];
+    }
+    return run_cmd(array_merge([$bash, dirname(__DIR__) . '/scripts/' . $script], $args), $stdin, $cwd, $timeout);
+}
+
+/** the registered repo with this registry index, or null */
+function find_block(array $blocks, string $idx): ?array
+{
+    if (!ctype_digit($idx)) {
+        return null;
+    }
+    foreach ($blocks as $b) {
+        if ($b['idx'] === (int) $idx) {
+            return $b;
+        }
+    }
+    return null;
+}
+
+/**
+ * an item of a repo by its filename (never a path): validated against ITEM_RE and looked up in the stage folders
+ * @return ?array{base:string,file:string,stage:string}
+ */
+function find_item(string $todo, string $base): ?array
+{
+    if (!preg_match(ITEM_RE, $base)) {
+        return null;
+    }
+    foreach (['planned' => '', 'plan' => 'plan/', 'busy' => 'busy/', 'someday' => 'someday/', 'done' => 'done/', 'skipped' => 'skipped/'] as $stage => $dir) {
+        if (is_file($todo . '/' . $dir . $base)) {
+            return ['base' => $base, 'file' => $todo . '/' . $dir . $base, 'stage' => $stage];
+        }
+    }
+    return null;
+}
+
+/** key=value lines of a run's meta file */
+function run_meta(string $dir): array
+{
+    $meta = [];
+    foreach (@file($dir . '/meta', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $line) {
+        if (($p = strpos($line, '=')) !== false) {
+            $meta[substr($line, 0, $p)] = substr($line, $p + 1);
+        }
+    }
+    return $meta;
+}
+
+/**
+ * every headless run on this machine, newest first; states come from `agent.sh list` (one call), the rest from the run folders
+ * @return list<array<string,mixed>>
+ */
+function runs_all(): array
+{
+    global $dataDir;
+    static $runs = null;
+    if ($runs !== null) {
+        return $runs;
+    }
+    $runs = [];
+    if (!is_dir($dataDir . '/runs')) {
+        return $runs;
+    }
+    $res = script('agent.sh', ['list']);
+    foreach (explode("\n", $res['out']) as $line) {
+        $f = explode("\t", $line);
+        if (count($f) < 5 || !preg_match(RUN_RE, $f[0]) || !isset(RUN_STATES[$f[1]])) {
+            continue;
+        }
+        $dir = $dataDir . '/runs/' . $f[0];
+        $meta = run_meta($dir);
+        $runs[] = [
+            'id' => $f[0], 'state' => $f[1], 'cmd' => $f[2], 'item' => $f[3], 'repo' => $f[4], 'dir' => $dir,
+            'model' => $meta['model'] ?? '', 'mode' => $meta['mode'] ?? '', 'subagents' => ($meta['subagents'] ?? '') === 'yes',
+            'started' => (int) ($meta['started'] ?? 0), 'active' => (int) (@filemtime($dir . '/out.jsonl') ?: ($meta['started'] ?? 0)),
+        ];
+    }
+    return $runs;
+}
+
+function run_get(string $id): ?array
+{
+    if (!preg_match(RUN_RE, $id)) {
+        return null;
+    }
+    foreach (runs_all() as $r) {
+        if ($r['id'] === $id) {
+            return $r;
+        }
+    }
+    return null;
+}
+
+/** the newest run of an item (runs_all() is newest first), or null */
+function run_for_item(string $repo, string $base): ?array
+{
+    foreach (runs_all() as $r) {
+        if ($r['repo'] === $repo && $r['item'] === $base) {
+            return $r;
+        }
+    }
+    return null;
+}
+
+/** the working run of a repo, or null (agent.sh allows one per repo) */
+function run_working(string $repo): ?array
+{
+    foreach (runs_all() as $r) {
+        if ($r['repo'] === $repo && $r['state'] === 'working') {
+            return $r;
+        }
+    }
+    return null;
+}
+
+function run_badge(array $run): string
+{
+    return '<a class="run-state state-' . e($run['state']) . '" href="/run?id=' . e($run['id']) . '"><i class="dot"></i>' . e(strtolower(RUN_STATES[$run['state']])) . '</a>';
+}
+
+/**
+ * start a headless session; returns its run id, or null with $error set
+ * @param array{model?:string,subagents?:bool,bump?:string} $opt
+ */
+function start_run(string $repo, string $cmd, string $item, array $config, array $opt, ?string $stdin, ?string &$error): ?string
+{
+    $r = $config['runs'][$cmd];
+    $args = ['start', $repo, $cmd];
+    if ($item !== '') {
+        $args[] = $item;
+    }
+    array_push($args, '--model', in_array($opt['model'] ?? null, MODELS, true) ? $opt['model'] : $r['model'], '--mode', $r['mode']);
+    if (!($opt['subagents'] ?? $r['subagents'])) {
+        $args[] = '--no-subagents';
+    }
+    if (isset($opt['bump']) && isset(BUMPS[$opt['bump']])) {
+        array_push($args, '--bump', $opt['bump']);
+    }
+    $res = script('agent.sh', $args, $stdin);
+    $id = trim($res['out']);
+    if ($res['code'] !== 0 || !preg_match(RUN_RE, $id)) {
+        $error = $res['err'] !== '' ? $res['err'] : 'the session did not start';
+        return null;
+    }
+    return $id;
+}
+
+/** model select and subagents checkbox of a Claude button, prefilled from /config */
+function run_options(string $cmd, array $config): string
+{
+    $r = $config['runs'][$cmd];
+    $h = '<label class="opt">model <select name="model">';
+    foreach (MODELS as $m) {
+        $h .= '<option' . ($m === $r['model'] ? ' selected' : '') . '>' . $m . '</option>';
+    }
+    return $h . '</select></label><label class="opt"><input type="checkbox" name="subagents" value="1"' . ($r['subagents'] ? ' checked' : '') . '> subagents</label>';
+}
+
+/** one POST form to /act: hidden token, repo, action and item, the extra fields, one button */
+function act_form(string $do, string $label, int $idx, string $item = '', string $extra = '', string $btn = 'btn small'): string
+{
+    return '<form method="post" action="/act" class="act act-' . e($do) . '">' . token_field()
+        . '<input type="hidden" name="repo" value="' . $idx . '"><input type="hidden" name="do" value="' . e($do) . '">'
+        . ($item !== '' ? '<input type="hidden" name="item" value="' . e($item) . '">' : '')
+        . $extra . '<button type="submit" class="' . e($btn) . '">' . e($label) . '</button></form>';
+}
+
+/**
+ * the action forms of one item for its stage (kanban detail panel)
+ * @param array{idx:int,repo:string,config:array,working:?array} $ctx
+ */
+function item_actions(string $stage, array $it, array $ctx): string
+{
+    $idx = $ctx['idx'];
+    $base = $it['base'];
+    if (!preg_match(ITEM_RE, $base)) {
+        return ''; // an item file fodo did not name; the dashboard only acts on its own filenames
+    }
+    $q = 'repo=' . $idx . '&amp;item=' . e($base);
+    $run = run_for_item($ctx['repo'], $base);
+    $h = '<div class="item-actions">';
+    $claude = '';
+    if ($it['asking'] !== '') {
+        $claude = '<p class="needs-answer"><a class="btn small" href="' . ($run !== null ? '/run?id=' . e($run['id']) : '/ask?' . $q) . '">Needs your answer</a> '
+                . '<small>' . e($it['asking']) . ' question' . ($it['asking'] === '1' ? '' : 's') . ' asked; plan, start and done are off until they are sent</small></p>';
+    } elseif ($ctx['working'] !== null) {
+        $claude = '<p class="needs-answer"><small>A session is working in this repo: </small>' . run_badge($ctx['working']) . '</p>';
+    } else {
+        foreach (match ($stage) {
+            'planned' => ['plan' => 'Plan', 'start' => 'Start'],
+            // planning that stopped half-way (questions answered, the session gone) can be picked up again
+            'plan'    => (str_contains(item_body($it['file']), "\n## PRP") ? [] : ['plan' => 'Continue planning']) + ['start' => 'Start'],
+            'busy'    => ['done' => 'Done'],
+            default   => [],
+        } as $cmd => $label) {
+            $claude .= act_form($cmd, $label, $idx, $base, run_options($cmd, $ctx['config']));
+        }
+    }
+    $h .= $claude;
+    $small = '';
+    $reason = fn(string $ph) => '<input type="text" name="reason" required placeholder="' . e($ph) . '">';
+    if ($stage === 'busy') {
+        $small .= ($it['waiting_on'] ?? '') !== ''
+            ? act_form('resume-wait', 'Resume (no longer waiting)', $idx, $base, '', 'btn-link')
+            : act_form('wait', 'Wait', $idx, $base, $reason('waiting for…'), 'btn-link');
+    }
+    if ($stage === 'planned' || $stage === 'plan') {
+        $small .= act_form('someday', 'Someday', $idx, $base, '', 'btn-link');
+    }
+    if ($stage === 'plan' || $stage === 'someday') {
+        $small .= act_form('planned', 'Back to backlog', $idx, $base, '', 'btn-link');
+    }
+    if (in_array($stage, ['planned', 'plan', 'busy'], true)) {
+        $small .= act_form('skip', 'Skip', $idx, $base, $reason('reason for skipping'), 'btn-link');
+    }
+    $links = in_array($stage, ['planned', 'plan', 'busy', 'someday'], true) ? '<a class="btn-link" href="/edit?' . $q . '">Edit</a>' : '';
+    if ($stage === 'busy') {
+        $links .= '<a class="btn-link" href="/diff?repo=' . $idx . '">Changes</a>';
+    }
+    if ($run !== null) {
+        $links .= '<a class="btn-link" href="/run?id=' . e($run['id']) . '">Last session (' . e($run['cmd']) . ', ' . e(strtolower(RUN_STATES[$run['state']])) . ')</a>';
+    }
+    return $h . ($small . $links !== '' ? '<div class="item-moves">' . $links . $small . '</div>' : '') . '</div>';
+}
+
+/** rounds of an item's sidecar that were sent, read-only: every option, the taken ones marked */
+function render_rounds(?array $doc, bool $withOpen = false): string
+{
+    $h = '';
+    foreach ($doc['rounds'] ?? [] as $r) {
+        $sent = ($r['sent'] ?? null) !== null;
+        if (!$sent && !$withOpen) {
+            continue;
+        }
+        $n = count($r['questions']);
+        $h .= '<section class="round ' . ($sent ? 'sent' : 'open') . '"><h4 class="overline">Round ' . (int) $r['round'] . ' · ' . e((string) $r['skill']) . ' · asked ' . e((string) $r['asked'])
+            . ' · ' . ($sent ? 'sent ' . e((string) $r['sent']) : 'open, ' . ($n - q_unanswered($r)) . ' of ' . $n . ' answered') . '</h4>';
+        foreach ($r['questions'] as $q) {
+            $a = is_array($q['answer'] ?? null) ? $q['answer'] : null;
+            $h .= '<div class="question ' . ($a === null ? 'open' : 'answered') . '"><p class="q"><b>Q' . e((string) $q['id']) . '</b> ' . e((string) $q['question']) . '</p>';
+            if ($q['options'] !== []) {
+                $h .= '<ul class="options">';
+                foreach ($q['options'] as $o) {
+                    $taken = $a !== null && in_array($o['label'], $a['picked'] ?? [], true);
+                    $h .= '<li class="' . ($taken ? 'taken' : 'not-taken') . '"><span class="box">' . ($taken ? "\u{2611}" : "\u{2610}") . '</span> <b>' . e((string) $o['label']) . '</b>'
+                        . (isset($o['recommended']) ? ' <small class="rec">recommended</small>' : '') . (($o['note'] ?? '') !== '' ? ' <span class="note">' . e((string) $o['note']) . '</span>' : '') . '</li>';
+                }
+                $h .= '</ul>';
+            }
+            if ($a === null) {
+                $h .= '<p class="answer open">not answered yet</p>';
+            } elseif (($a['decide'] ?? false) === true) {
+                $h .= '<p class="answer">You decide (Claude used its recommendation)</p>';
+            } elseif (($a['text'] ?? '') !== '') {
+                $h .= '<p class="answer">' . e((string) $a['text']) . '</p>';
+            }
+            $h .= '</div>';
+        }
+        $h .= '</section>';
+    }
+    return $h;
+}
+
+/** the open round of an item as a form: Save keeps it open, Send answers closes it and continues the session */
+function render_question_form(int $idx, string $base, array $round): string
+{
+    $n = count($round['questions']);
+    $done = $n - q_unanswered($round);
+    $h = '<form method="post" action="/act" class="questions">' . token_field()
+       . '<input type="hidden" name="repo" value="' . $idx . '"><input type="hidden" name="item" value="' . e($base) . '"><input type="hidden" name="do" value="answer">'
+       . '<h4 class="overline">Round ' . (int) $round['round'] . ' · ' . e((string) $round['skill']) . ' · asked ' . e((string) $round['asked']) . ' · <span class="progress">' . $done . ' of ' . $n . ' answered</span></h4>';
+    foreach ($round['questions'] as $q) {
+        $a = is_array($q['answer'] ?? null) ? $q['answer'] : null;
+        $name = 'q[' . e((string) $q['id']) . ']';
+        $decide = $a !== null && ($a['decide'] ?? false) === true;
+        $h .= '<fieldset class="question ' . ($a === null ? 'open' : 'answered') . '"><legend><b>Q' . e((string) $q['id']) . '</b> ' . e((string) $q['question'])
+            . ' <small>' . ($a === null ? 'open' : 'answered') . '</small></legend>';
+        $type = $q['kind'] === 'one' ? 'radio' : 'checkbox';
+        foreach ($q['options'] as $k => $o) {
+            $taken = $a !== null && in_array($o['label'], $a['picked'] ?? [], true);
+            $h .= '<label class="option"><input type="' . $type . '" name="' . $name . '[pick][]" value="' . ($k + 1) . '"' . ($taken ? ' checked' : '') . '> <b>' . e((string) $o['label']) . '</b>'
+                . (isset($o['recommended']) ? ' <small class="rec">recommended</small>' : '') . (($o['note'] ?? '') !== '' ? ' <span class="note">' . e((string) $o['note']) . '</span>' : '') . '</label>';
+        }
+        // "You decide" joins the radio group of a one question, so it cannot be combined with an option
+        $h .= $q['kind'] === 'one'
+            ? '<label class="option decide"><input type="radio" name="' . $name . '[pick][]" value="decide"' . ($decide ? ' checked' : '') . '> You decide <span class="note">Claude uses its recommendation</span></label>'
+            : '<label class="option decide"><input type="checkbox" name="' . $name . '[decide]" value="1"' . ($decide ? ' checked' : '') . '> You decide <span class="note">Claude uses its recommendation</span></label>';
+        $h .= '<input type="text" name="' . $name . '[text]" value="' . e((string) ($a['text'] ?? '')) . '" placeholder="' . ($q['kind'] === 'text' ? 'your answer' : 'other answer or remark (optional)') . '"></fieldset>';
+    }
+    return $h . '<div class="actions"><button type="submit" name="send" value="1" class="btn">Send answers</button>'
+        . '<button type="submit" class="btn-link">Save, send later</button></div></form>';
+}
+
+/** text of a tool_result content (a string, or a list of text blocks) */
+function result_text(mixed $content): string
+{
+    if (is_string($content)) {
+        return $content;
+    }
+    $t = [];
+    foreach (is_array($content) ? $content : [] as $c) {
+        if (is_array($c) && is_string($c['text'] ?? null)) {
+            $t[] = $c['text'];
+        }
+    }
+    return implode("\n", $t);
+}
+
+/** the first lines of a long text, with a note of how much was cut */
+function clip_lines(string $s, int $lines = 8, int $chars = 1200): string
+{
+    $s = trim($s);
+    $all = explode("\n", $s);
+    $cut = implode("\n", array_slice($all, 0, $lines));
+    if (mb_strlen($cut) > $chars) {
+        $cut = rtrim(mb_substr($cut, 0, $chars)) . '…';
+    }
+    return count($all) > $lines ? $cut . "\n… (" . (count($all) - $lines) . ' more lines)' : $cut;
+}
+
+/** one line that says what a tool call does: its description, command, file or pattern */
+function tool_summary(array $input): string
+{
+    foreach (['description', 'command', 'file_path', 'pattern', 'query', 'url', 'skill', 'prompt'] as $k) {
+        if (is_string($input[$k] ?? null) && trim($input[$k]) !== '') {
+            return short((string) preg_replace('/\s+/', ' ', $input[$k]), 160);
+        }
+    }
+    return '';
+}
+
+/**
+ * the log of a run from the last 2 MB of its out.jsonl: one entry per stream line that matters, each with a class and a label
+ * (say, think, tool, out, err, you, denied, end). Everything is escaped; lines that are not JSON or of an unknown type are skipped.
+ * @return array{html:string,last:string}
+ */
+function render_run_log(string $dir): array
+{
+    $file = $dir . '/out.jsonl';
+    $max = 2097152;
+    $size = (int) @filesize($file);
+    $lines = [];
+    if ($size > 0 && ($fh = @fopen($file, 'r')) !== false) {
+        fseek($fh, max(0, $size - $max));
+        $lines = explode("\n", (string) stream_get_contents($fh));
+        fclose($fh);
+        if ($size > $max) {
+            array_shift($lines); // partial first line
+        }
+    }
+    $rows = [];
+    foreach ($lines as $line) {
+        $j = $line !== '' ? json_decode($line, true) : null;
+        if (is_array($j)) {
+            $rows[] = $j;
+        }
+    }
+    // each turn starts with a system/init line; the prompt of that turn is prompt.<n>.txt (counted from the end when the log was cut)
+    $prompts = glob($dir . '/prompt.*.txt') ?: [];
+    natsort($prompts);
+    $prompts = array_values($prompts);
+    $inits = count(array_filter($rows, fn($j) => ($j['type'] ?? '') === 'system' && ($j['subtype'] ?? '') === 'init'));
+    $turn = $size > $max ? count($prompts) - $inits : 0;
+    $entry = fn(string $kind, string $label, string $body) => '<div class="log-entry log-' . $kind . '"><span class="log-label">' . e($label) . '</span><div class="log-body">' . $body . '</div></div>';
+    $pre = fn(string $s) => '<pre>' . e($s) . '</pre>';
+    $h = $size > $max ? '<p class="empty">… earlier output not shown</p>' : '';
+    $turn = max(0, $turn);
+    $you = function (bool $rest = false) use (&$turn, $prompts, $entry, $pre): string {
+        $out = '';
+        while (isset($prompts[$turn])) { // $rest: also the prompts of turns that have not printed anything yet
+            $out .= $entry('you', 'you', $pre(clip((string) @file_get_contents($prompts[$turn]), 4000)));
+            $turn++;
+            if (!$rest) {
+                break;
+            }
+        }
+        return $out;
+    };
+    $think = 0;
+    $last = '';
+    $flushThink = function () use (&$think, $entry): string {
+        if ($think === 0) {
+            return '';
+        }
+        $out = $entry('think', 'thinking', '<small>about ' . $think . ' tokens; the thoughts themselves are not in the output</small>');
+        $think = 0;
+        return $out;
+    };
+    foreach ($rows as $j) {
+        $type = $j['type'] ?? '';
+        $sub = $j['subtype'] ?? '';
+        if ($type === 'system' && $sub === 'init') {
+            $h .= $flushThink() . $you();
+        } elseif ($type === 'system' && $sub === 'thinking_tokens') {
+            $think = max($think, (int) ($j['estimated_tokens'] ?? 0));
+        } elseif ($type === 'system' && $sub === 'permission_denied') {
+            $h .= $flushThink() . $entry('denied', 'refused', '<b>' . e((string) ($j['tool_name'] ?? 'tool')) . '</b> ' . e(short((string) ($j['message'] ?? ''), 300)));
+        } elseif ($type === 'assistant' && is_array($j['message']['content'] ?? null)) {
+            $subagent = ($j['parent_tool_use_id'] ?? null) !== null;
+            foreach ($j['message']['content'] as $c) {
+                if (!is_array($c)) {
+                    continue;
+                }
+                if (($c['type'] ?? '') === 'text' && trim((string) ($c['text'] ?? '')) !== '') {
+                    $h .= $flushThink() . $entry('say' . ($subagent ? ' sub' : ''), $subagent ? 'subagent' : 'claude', '<div class="md">' . md_html((string) $c['text']) . '</div>');
+                    if (!$subagent) {
+                        $last = (string) $c['text'];
+                    }
+                } elseif (($c['type'] ?? '') === 'tool_use') {
+                    $name = (string) ($c['name'] ?? 'tool');
+                    $isAgent = in_array($name, ['Agent', 'Task'], true);
+                    $h .= $flushThink() . $entry('tool' . ($isAgent ? ' sub' : ''), $isAgent ? 'subagent' : 'tool', '<b>' . e($name) . '</b> ' . e(tool_summary(is_array($c['input'] ?? null) ? $c['input'] : [])));
+                }
+            }
+        } elseif ($type === 'user' && is_array($j['message']['content'] ?? null)) {
+            foreach ($j['message']['content'] as $c) {
+                if (is_array($c) && ($c['type'] ?? '') === 'tool_result') {
+                    $text = clip_lines(result_text($c['content'] ?? ''));
+                    if ($text !== '') {
+                        $bad = ($c['is_error'] ?? false) === true;
+                        $h .= $entry($bad ? 'err' : 'out', $bad ? 'error' : 'output', $pre($text));
+                    }
+                }
+            }
+        } elseif ($type === 'result') {
+            $denied = is_array($j['permission_denials'] ?? null) ? count($j['permission_denials']) : 0;
+            $facts = array_filter([
+                ($j['is_error'] ?? false) === true ? 'ended with an error' : 'turn ended',
+                isset($j['duration_ms']) ? round(((int) $j['duration_ms']) / 1000) . ' s' : '',
+                isset($j['total_cost_usd']) ? '$' . number_format((float) $j['total_cost_usd'], 2) : '',
+                $denied > 0 ? $denied . ' tool call' . ($denied === 1 ? '' : 's') . ' refused' : '',
+            ]);
+            $h .= $flushThink() . $entry(($j['is_error'] ?? false) === true ? 'end err' : 'end', 'end', e(implode(' · ', $facts)));
+        }
+    }
+    $h .= $flushThink() . $you(true);
+    return ['html' => $h, 'last' => $last];
+}
+
+/** last line Claude wrote in a run (from the last 256 KB of its output), for the /runs list */
+function run_last_text(string $dir): string
+{
+    $file = $dir . '/out.jsonl';
+    $size = (int) @filesize($file);
+    if ($size === 0 || ($fh = @fopen($file, 'r')) === false) {
+        return '';
+    }
+    fseek($fh, max(0, $size - 262144));
+    $lines = explode("\n", (string) stream_get_contents($fh));
+    fclose($fh);
+    for ($i = count($lines) - 1; $i >= 0; $i--) {
+        if (!str_contains($lines[$i], '"assistant"')) {
+            continue;
+        }
+        $j = json_decode($lines[$i], true);
+        if (!is_array($j) || ($j['type'] ?? '') !== 'assistant' || ($j['parent_tool_use_id'] ?? null) !== null) {
+            continue;
+        }
+        foreach (array_reverse(is_array($j['message']['content'] ?? null) ? $j['message']['content'] : []) as $c) {
+            if (is_array($c) && ($c['type'] ?? '') === 'text' && trim((string) ($c['text'] ?? '')) !== '') {
+                $text = explode("\n", trim((string) $c['text']));
+                return short((string) end($text), 140);
+            }
+        }
+    }
+    return '';
+}
+
+/** unified diff as HTML: added, removed and header lines get their own class; everything escaped */
+function render_diff(string $diff): string
+{
+    $h = '<pre class="diff">';
+    foreach (explode("\n", $diff) as $line) {
+        $cls = match (true) {
+            str_starts_with($line, 'diff --git'), str_starts_with($line, '+++'), str_starts_with($line, '---'), str_starts_with($line, 'index ') => 'file',
+            str_starts_with($line, '@@') => 'hunk',
+            str_starts_with($line, '+')  => 'add',
+            str_starts_with($line, '-')  => 'del',
+            default => '',
+        };
+        $h .= ($cls !== '' ? '<span class="' . $cls . '">' . e($line) . '</span>' : e($line)) . "\n";
+    }
+    return $h . '</pre>';
+}
+
+/** redirect after a POST (303), optionally with a message shown on the next page */
+function go(string $url, string $msg = '', bool $error = false): never
+{
+    if ($msg !== '') {
+        $url .= (str_contains($url, '?') ? '&' : '?') . ($error ? 'err=' : 'msg=') . rawurlencode(short($msg, 300));
+    }
+    header('Location: ' . $url, true, 303);
+    exit;
+}
+
+/** refuse a request that names something that does not exist (400, plain text) */
+function refuse(string $why): never
+{
+    http_response_code(400);
+    header('Content-Type: text/plain; charset=utf-8');
+    exit($why);
+}
+
 $repos = read_registry($registry);
 
 // ?icon=<n> streams the favicon of the n-th registered repo (only files found by find_favicon)
@@ -1015,7 +1726,7 @@ if (isset($_GET['icon'])) {
     exit;
 }
 
-// /config: GET shows the form, POST saves it (same-origin only) and redirects back
+// /config: GET shows the form, POST saves it (token + same origin) and redirects back
 $config      = read_config($configFile);
 $configError = null;
 if ($configView && $urlPath !== '/config') {
@@ -1027,12 +1738,8 @@ if ($faqView && $urlPath !== '/faq') {
     exit;
 }
 if ($configView && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
-    $origin = $_SERVER['HTTP_ORIGIN'] ?? $_SERVER['HTTP_REFERER'] ?? '';
-    if ($origin !== '' && parse_url($origin, PHP_URL_HOST) !== parse_url('//' . ($_SERVER['HTTP_HOST'] ?? ''), PHP_URL_HOST)) {
-        http_response_code(403);
-        exit('cross-origin request refused');
-    }
-    $new = isset($_POST['reset']) ? CONFIG_DEFAULTS : clean_config($_POST);
+    post_guard();
+    $new = clean_config(isset($_POST['reset']) ? [] : $_POST);
     if ((is_dir($dataDir) || @mkdir($dataDir, 0755, true))
         && @file_put_contents($configFile, json_encode($new, JSON_PRETTY_PRINT) . "\n", LOCK_EX) !== false) {
         header('Location: /config?saved=1', true, 303);
@@ -1087,6 +1794,207 @@ foreach ($blocks as $i => $b) {
     $blocks[$i]['agents'] = $agentsByIdx[$b['idx']] ?? [];
 }
 $agentCount = count($agentsElsewhere) + array_sum(array_map('count', $agentsByIdx));
+
+// ---------------------------------------------------------------- /act: every change the dashboard makes (POST only, token + same origin)
+$notice = is_string($_GET['msg'] ?? null) && $_GET['msg'] !== '' ? $_GET['msg'] : null;
+$noticeError = is_string($_GET['err'] ?? null) && $_GET['err'] !== '' ? $_GET['err'] : null;
+$editState = null; // set when a refused save has to show the edit form again with the text that was sent
+if ($actView) {
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+        header('Location: /', true, 303);
+        exit;
+    }
+    post_guard();
+    $p = fn(string $k): string => is_string($_POST[$k] ?? null) ? trim(str_replace("\r\n", "\n", $_POST[$k])) : '';
+    $do = $p('do');
+    $resumeText = 'The answers to your questions are stored. Read them with the helper and continue.';
+
+    // actions on a run: stop it, or send a message to a session that has ended
+    if ($do === 'stop' || $do === 'message') {
+        $run = run_get($p('id')) ?? refuse('no such run');
+        $url = '/run?id=' . $run['id'];
+        if ($do === 'stop') {
+            script('agent.sh', ['stop', $run['id']]);
+            go($url);
+        }
+        if ($p('text') === '') {
+            go($url, 'Type a message first.', true);
+        }
+        $res = script('agent.sh', ['resume', $run['id']], $p('text'));
+        if ($res['code'] === 4) {
+            go($url, 'This session can no longer be resumed; start the command again from the item.', true);
+        }
+        go($url, $res['code'] === 0 ? '' : ($res['err'] ?: 'could not resume the session'), $res['code'] !== 0);
+    }
+
+    $block = find_block($blocks, $p('repo')) ?? refuse('no such repo');
+    $root = dirname($block['todo'], 2);
+    $repoUrl = './?repo=' . $block['idx'];
+
+    // actions on the repo: add an item, commit
+    if ($do === 'add') {
+        if ($p('text') === '') {
+            go($repoUrl, 'Type the new item first.', true);
+        }
+        $id = start_run($root, 'add', '', $config, ['model' => $p('model'), 'subagents' => isset($_POST['subagents'])], (isset($_POST['quick']) ? '--quick ' : '') . $p('text'), $error);
+        go($id !== null ? '/run?id=' . $id : $repoUrl, (string) $error, true);
+    }
+    if ($do === 'commit') {
+        $id = start_run($root, 'commit', '', $config, ['model' => $p('model'), 'subagents' => isset($_POST['subagents']), 'bump' => $p('bump')], (string) preg_replace('/\s+/', ' ', $p('subject')), $error);
+        go($id !== null ? '/run?id=' . $id : '/diff?repo=' . $block['idx'], (string) $error, true);
+    }
+
+    // actions on one item, always by filename
+    $item = find_item($block['todo'], $p('item')) ?? refuse('no such item');
+    $itemUrl = 'repo=' . $block['idx'] . '&item=' . $item['base'];
+    $fm = frontmatter($item['file']);
+    switch ($do) {
+        case 'plan':
+        case 'start':
+        case 'done':
+            if (($fm['asking'] ?? '') !== '') {
+                go('/ask?' . $itemUrl, 'Answer and send the open questions first.', true);
+            }
+            $id = start_run($root, $do, $item['base'], $config, ['model' => $p('model'), 'subagents' => isset($_POST['subagents'])], null, $error);
+            go($id !== null ? '/run?id=' . $id : $repoUrl, (string) $error, true);
+
+        case 'answer':
+            $round = q_open_round(q_load($item['file']));
+            if ($round === null) {
+                go('/ask?' . $itemUrl, 'There is no open round for this item.', true);
+            }
+            $errors = [];
+            foreach ($round['questions'] as $q) {
+                $in = is_array($_POST['q'][$q['id']] ?? null) ? $_POST['q'][$q['id']] : [];
+                $picks = array_values(array_filter(is_array($in['pick'] ?? null) ? $in['pick'] : [], 'is_string'));
+                $decide = isset($in['decide']) || in_array('decide', $picks, true);
+                $picks = array_values(array_filter($picks, 'ctype_digit'));
+                $text = is_string($in['text'] ?? null) ? trim($in['text']) : '';
+                if (!$decide && $picks === [] && $text === '') {
+                    continue; // nothing entered for this one: it stays as it is
+                }
+                $args = ['answer', $item['file'], (string) $q['id']];
+                foreach ($decide ? [] : $picks as $k) {
+                    array_push($args, '--pick', $k);
+                }
+                if ($decide) {
+                    $args[] = '--decide';
+                }
+                $res = script('fodo.sh', $args, $decide ? '' : $text, $root);
+                if ($res['code'] !== 0) {
+                    $errors[] = $res['err'];
+                }
+            }
+            if ($errors !== []) {
+                go('/ask?' . $itemUrl, implode(' ', $errors), true);
+            }
+            if (!isset($_POST['send'])) {
+                go('/ask?' . $itemUrl, 'Saved. The session continues when you send the answers.');
+            }
+            $res = script('fodo.sh', ['send', $item['file']], null, $root);
+            if ($res['code'] !== 0) {
+                go('/ask?' . $itemUrl, $res['err'] ?: 'could not send the answers', true);
+            }
+            // continue the session that asked; when it is gone (other machine, cleaned runs, lost transcript) start the round's skill again
+            $run = run_for_item($root, $item['base']);
+            if ($run !== null && $run['state'] !== 'working') {
+                $res = script('agent.sh', ['resume', $run['id']], $resumeText);
+                if ($res['code'] === 0) {
+                    go('/run?id=' . $run['id']);
+                }
+            }
+            $cmd = in_array($round['skill'], ['plan', 'start', 'done'], true) ? $round['skill'] : ($item['stage'] === 'busy' ? 'start' : 'plan');
+            $id = start_run($root, $cmd, $item['base'], $config, [], null, $error);
+            go($id !== null ? '/run?id=' . $id : $repoUrl, $id !== null ? '' : 'The answers are sent, but no session could be started: ' . $error, true);
+
+        case 'edit':
+            $body = is_string($_POST['body'] ?? null) ? str_replace("\r\n", "\n", $_POST['body']) : '';
+            $error = null;
+            if (run_working($root) !== null) {
+                $error = 'A session is working in this repo; save again when it has ended.';
+            } elseif (!hash_equals(sha1((string) @file_get_contents($item['file'])), $p('hash'))) {
+                $error = 'The item changed on disk since you opened it. Your text is below; reload to see the new version.';
+            } else {
+                $res = script('fodo.sh', ['edit', $item['file']], rtrim($body) . "\n", $root);
+                $error = $res['code'] === 0 ? null : ($res['err'] ?: 'could not save the item');
+            }
+            if ($error === null) {
+                go($repoUrl, 'Saved ' . $item['base'] . '.');
+            }
+            $editState = ['block' => $block, 'item' => $item, 'body' => $body, 'hash' => $p('hash'), 'error' => $error];
+            break;
+
+        case 'skip':
+            $res = $p('reason') === '' ? ['code' => 1, 'err' => 'Give a reason for skipping.'] : script('fodo.sh', ['skip', $item['file']], $p('reason'), $root);
+            go($repoUrl, $res['code'] === 0 ? 'Skipped ' . $item['base'] . '.' : $res['err'], $res['code'] !== 0);
+
+        case 'someday':
+        case 'planned':
+            $res = script('fodo.sh', ['move-file', $item['file'], $do], null, $root);
+            go($repoUrl, $res['code'] === 0 ? ($do === 'someday' ? 'Parked ' : 'Back in the backlog: ') . $item['base'] . '.' : $res['err'], $res['code'] !== 0);
+
+        case 'wait':
+            $res = $p('reason') === '' ? ['code' => 1, 'err' => 'Say what the item waits for.'] : script('fodo.sh', ['wait', $item['file'], (string) preg_replace('/\s+/', ' ', $p('reason'))], null, $root);
+            go($repoUrl, $res['code'] === 0 ? 'Marked as waiting.' : $res['err'], $res['code'] !== 0);
+
+        case 'resume-wait':
+            $res = script('fodo.sh', ['resume', $item['file']], null, $root);
+            go($repoUrl, $res['code'] === 0 ? 'No longer waiting.' : $res['err'], $res['code'] !== 0);
+
+        default:
+            refuse('unknown action');
+    }
+}
+
+// /run, /runs, /ask, /edit, /diff: what each page needs
+$runs = ($configView || $faqView || $agentsView) ? [] : runs_all();
+$runsWorking = count(array_filter($runs, fn($r) => $r['state'] === 'working'));
+$run = null;
+$runLog = null;
+$runBlock = null;
+$runItem = null;
+if ($runView) {
+    $run = run_get(is_string($_GET['id'] ?? null) ? $_GET['id'] : '') ?? refuse('no such run');
+    $runLog = render_run_log($run['dir']);
+    foreach ($blocks as $b) {
+        if (dirname($b['todo'], 2) === $run['repo']) {
+            $runBlock = $b;
+            $runItem = $run['item'] !== '' ? find_item($b['todo'], $run['item']) : null;
+        }
+    }
+}
+$pageBlock = null;
+$pageItem = null;
+if ($askView || $editView || $diffView) {
+    $pageBlock = find_block($blocks, is_string($_GET['repo'] ?? null) ? $_GET['repo'] : '') ?? refuse('no such repo');
+    if (!$diffView) {
+        $pageItem = find_item($pageBlock['todo'], is_string($_GET['item'] ?? null) ? $_GET['item'] : '') ?? refuse('no such item');
+    }
+}
+if ($editState !== null) {
+    $editView = true;
+    $actView = false;
+    $pageBlock = $editState['block'];
+    $pageItem = $editState['item'];
+}
+$diffStatus = $diffText = '';
+$diffCut = false;
+if ($diffView) {
+    $git = find_bin('git');
+    $root = dirname($pageBlock['todo'], 2);
+    if ($git !== null) {
+        // nothing configured in the repo may run: no fsmonitor hook, no external diff, no textconv filter
+        $git = [$git, '-c', 'core.fsmonitor=false', '-C', $root];
+        $diffArgs = ['diff', '--no-ext-diff', '--no-textconv'];
+        $diffStatus = run_cmd(array_merge($git, ['status', '--short']), null, $root)['out'];
+        $res = run_cmd(array_merge($git, $diffArgs, ['HEAD']), null, $root, 30);
+        $diffText = $res['code'] === 0 ? $res['out'] : run_cmd(array_merge($git, $diffArgs), null, $root, 30)['out']; // no commit yet: HEAD does not exist
+        if (strlen($diffText) > 409600) {
+            $diffText = substr($diffText, 0, (int) strrpos(substr($diffText, 0, 409600), "\n"));
+            $diffCut = true;
+        }
+    }
+}
 
 // /agents: every session from the claude CLI, grouped by state (or by repo with ?by=repo); ?s=<sessionId> opens the peek panel
 $agentGroups = [];
@@ -1173,8 +2081,19 @@ $empty  = array_values(array_filter($blocks, fn($b) => $b['data']['busy'] === []
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<?php if (!$configView && !$faqView): ?><meta http-equiv="refresh" content="<?= $agentsView ? 15 : 60 ?>"><?php /* reload: /agents every 15 s, the overview every minute (counts, busy panel, agent badges) */ ?><?php endif; ?>
-<title>fodo &bull; <?= e(preg_replace('/\.local$/', '', php_uname('n'))) ?><?= $configView ? ' &bull; config' : ($faqView ? ' &bull; faq' : ($agentsView ? ' &bull; agents' : ($detail !== null ? ' &bull; ' . e($detail['repo']['name']) : ''))) ?></title>
+<?php
+  // reload: a working run every 5 s, /agents and /runs every 15 s, the overview every minute (counts, busy panel, badges).
+  // Never a page with a form on it (repo page, questions, edit, diff, an ended run): a reload would wipe what was typed.
+  $refresh = match (true) {
+      $runView => $run['state'] === 'working' ? 5 : 0,
+      $agentsView, $runsView => 15,
+      $configView, $faqView, $askView, $editView, $diffView, $detail !== null => 0,
+      default => 60,
+  };
+?>
+<?php if ($refresh > 0): ?><meta http-equiv="refresh" content="<?= $refresh ?>"><?php endif; ?>
+<title>fodo &bull; <?= e(preg_replace('/\.local$/', '', php_uname('n'))) ?><?= match (true) { $configView => ' &bull; config', $faqView => ' &bull; faq', $agentsView => ' &bull; agents', $runsView => ' &bull; runs', $runView => ' &bull; run',
+    $askView => ' &bull; questions', $editView => ' &bull; edit', $diffView => ' &bull; changes', $detail !== null => ' &bull; ' . e($detail['repo']['name']), default => '' } ?></title>
 <link rel="icon" type="image/svg+xml" href="icon.svg">
 <meta name="theme-color" content="<?= e(SCHEMES[$config['scheme']][1]) ?>">
 <link rel="stylesheet" href="style.css?v=<?= e((string) (filemtime(__DIR__ . '/style.css') ?: 0)) ?>">
@@ -1193,6 +2112,7 @@ $empty  = array_values(array_filter($blocks, fn($b) => $b['data']['busy'] === []
     <a href="<?= e($toggleAll) ?>" class="btn">Show someday / done / skipped</a>
   <?php endif; ?>
   <a href="/agents" class="btn agents-link" title="Claude Code sessions on this machine"<?= $agentsView ? ' aria-current="page"' : '' ?>>Agents<?= $agentCount > 0 ? ' <small>' . $agentCount . '</small>' : '' ?></a>
+  <a href="/runs" class="btn runs-link" title="Claude Code sessions started from this dashboard"<?= $runsView || $runView ? ' aria-current="page"' : '' ?>>Runs<?= $runsWorking > 0 ? ' <small>' . $runsWorking . '</small>' : '' ?></a>
   <a href="/faq" class="settings" title="FAQ: why docs/todo/, the happy path, every command" aria-label="FAQ"<?= $faqView ? ' aria-current="page"' : '' ?>>
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>
   </a>
@@ -1202,6 +2122,7 @@ $empty  = array_values(array_filter($blocks, fn($b) => $b['data']['busy'] === []
 </header>
 
 <main class="container">
+<?php if ($noticeError !== null): ?><p class="notice error"><?= e($noticeError) ?></p><?php elseif ($notice !== null): ?><p class="notice"><?= e($notice) ?></p><?php endif; ?>
 <?php if ($configView): ?>
   <p class="crumbs"><a href="/">&larr; all repos</a></p>
   <?php if ($configError !== null): ?>
@@ -1209,7 +2130,7 @@ $empty  = array_values(array_filter($blocks, fn($b) => $b['data']['busy'] === []
   <?php elseif (isset($_GET['saved'])): ?>
     <p class="notice">Saved to <code><?= e($configFile) ?></code>.</p>
   <?php endif; ?>
-  <form method="post" action="/config" class="config">
+  <form method="post" action="/config" class="config"><?= token_field() ?><input type="hidden" name="form_runs" value="1">
     <p class="config-meta">Registry: <code><?= e($registry) ?></code></p>
     <article class="card">
       <div class="head"><h2>Fonts</h2><small>macOS system fonts, nothing is loaded from the web. On Windows and Linux each falls back to a similar font. Default: Futura for headers, Palatino for body text.</small></div>
@@ -1252,6 +2173,21 @@ $empty  = array_values(array_filter($blocks, fn($b) => $b['data']['busy'] === []
             </label>
           <?php endforeach; ?>
         </div>
+      </div>
+    </article>
+    <article class="card">
+      <div class="head"><h2>Claude sessions</h2><small>What each button starts with. Model and subagents can still be changed per click; the permission mode is set here only.</small></div>
+      <div class="body">
+        <table class="detail run-config"><thead><tr><th>Command</th><th>Model</th><th>Permission mode</th><th>Subagents</th></tr></thead><tbody>
+          <?php foreach ($config['runs'] as $cmd => $r): ?>
+            <tr>
+              <td data-label="Command"><code>/fodo:<?= e($cmd) ?></code></td>
+              <td data-label="Model"><select name="model_<?= e($cmd) ?>"><?php foreach (MODELS as $m): ?><option<?= $m === $r['model'] ? ' selected' : '' ?>><?= e($m) ?></option><?php endforeach; ?></select></td>
+              <td data-label="Permission mode"><select name="mode_<?= e($cmd) ?>"><?php foreach (MODES as $m => $label): ?><option value="<?= e($m) ?>"<?= $m === $r['mode'] ? ' selected' : '' ?>><?= e($label) ?></option><?php endforeach; ?></select></td>
+              <td data-label="Subagents"><input type="checkbox" name="sub_<?= e($cmd) ?>" value="1"<?= $r['subagents'] ? ' checked' : '' ?>></td>
+            </tr>
+          <?php endforeach; ?>
+        </tbody></table>
       </div>
     </article>
     <div class="actions">
@@ -1338,6 +2274,162 @@ $empty  = array_values(array_filter($blocks, fn($b) => $b['data']['busy'] === []
       <?php endif; ?>
     </div>
   <?php endif; ?>
+<?php elseif ($runsView): ?>
+  <p class="crumbs"><a href="/">&larr; all repos</a></p>
+  <div class="agents-head">
+    <h2>Runs</h2>
+    <span class="counts">
+      <?php foreach (['working', 'asking'] as $key): ?>
+        <span class="count state-<?= $key ?>"><i class="dot"></i><?= count(array_filter($runs, fn($r) => $r['state'] === $key)) ?> <?= e(strtolower(RUN_STATES[$key])) ?></span>
+      <?php endforeach; ?>
+    </span>
+    <small class="hint">Headless Claude Code sessions started from this dashboard; each writes its output to <code><?= e($dataDir) ?>/runs/&lt;id&gt;/out.jsonl</code>.</small>
+  </div>
+  <?php if ($runs === []): ?>
+    <article class="card"><div class="body"><p class="empty">No sessions started from the dashboard yet. Open a repo and use plan, start or done on an item.</p></div></article>
+  <?php else: ?>
+    <?php
+      // three chapters of cards, six to a row: on top the sessions that wait for your answer, then the working ones,
+      // then the ended ones.
+      // Within a chapter the runs of one item sit together in the order they happened (plan, start, done), each
+      // command in its own colour; the item with the latest output comes first.
+      $chapters = ['asking' => ['label' => RUN_STATES['asking'], 'groups' => []], 'working' => ['label' => RUN_STATES['working'], 'groups' => []], 'ended' => ['label' => 'Ended', 'groups' => []]];
+      foreach ($runs as $r) {
+          $ch = isset($chapters[$r['state']]) ? $r['state'] : 'ended'; // failed and stopped runs are ended too
+          $key = $r['item'] !== '' ? $r['repo'] . '|' . $r['item'] : 'run|' . $r['id'];
+          $chapters[$ch]['groups'][$key]['runs'][] = $r;
+          $chapters[$ch]['groups'][$key]['active'] = max($chapters[$ch]['groups'][$key]['active'] ?? 0, $r['active']);
+      }
+    ?>
+    <?php foreach ($chapters as $chKey => $chapter): ?>
+    <?php
+      $groups = $chapter['groups'];
+      if ($groups === []) {
+          continue;
+      }
+      uasort($groups, fn($a, $b) => $b['active'] <=> $a['active']);
+    ?>
+    <h3 class="overline run-chapter <?= $chKey ?>"><?= e($chapter['label']) ?> <small>(<?= array_sum(array_map(fn($g) => count($g['runs']), $groups)) ?>)</small></h3>
+    <div class="run-grid">
+      <?php foreach ($groups as $g): ?>
+        <?php foreach (array_reverse($g['runs']) as $r): ?>
+          <?php
+            $rb = null;
+            foreach ($blocks as $b) {
+                if (dirname($b['todo'], 2) === $r['repo']) {
+                    $rb = $b;
+                }
+            }
+            $ri = $rb !== null && $r['item'] !== '' ? find_item($rb['todo'], $r['item']) : null;
+            $title = $ri !== null ? (frontmatter($ri['file'])['title'] ?? $r['item']) : ($r['item'] !== '' ? $r['item'] : '/fodo:' . $r['cmd']);
+          ?>
+          <article class="card run-card cmd-<?= e($r['cmd']) ?> state-<?= e($r['state']) ?>">
+            <div class="run-repo" title="<?= e($r['repo']) ?>">
+              <?php if ($rb !== null): ?><a href="./?repo=<?= $rb['idx'] ?>"><?php if ($rb['icon'] !== null): ?><img class="favicon" src="<?= e($rb['icon']) ?>" alt="" width="16" height="16"><?php endif; ?><?= e($rb['repo']['name']) ?></a><?php else: ?><span><?= e(basename($r['repo'])) ?></span><?php endif; ?>
+            </div>
+            <div class="run-meta"><mark class="cmd"><?= e($r['cmd']) ?></mark><span class="run-state state-<?= e($r['state']) ?>"><i class="dot"></i><?= e(strtolower(RUN_STATES[$r['state']])) ?></span></div>
+            <a class="title" href="/run?id=<?= e($r['id']) ?>"><?= e(short($title, 90)) ?></a>
+            <p class="last"><?= e(run_last_text($r['dir'])) ?></p>
+            <div class="run-foot"><span><?= e($r['model']) ?></span><time datetime="<?= e(date('c', $r['active'])) ?>" title="started <?= e(date('Y-m-d H:i', $r['started'])) ?>, last output <?= e(date('Y-m-d H:i', $r['active'])) ?>"><?= e(ago($r['active'])) ?></time></div>
+          </article>
+        <?php endforeach; ?>
+      <?php endforeach; ?>
+    </div>
+    <?php endforeach; ?>
+  <?php endif; ?>
+<?php elseif ($runView): ?>
+  <p class="crumbs"><a href="/runs">&larr; all runs</a><?php if ($runBlock !== null): ?> · <a href="./?repo=<?= $runBlock['idx'] ?>"><?= e($runBlock['repo']['name']) ?></a><?php endif; ?></p>
+  <?php $runTitle = $runItem !== null ? (frontmatter($runItem['file'])['title'] ?? $run['item']) : ($run['item'] !== '' ? $run['item'] : ''); ?>
+  <article class="card run state-<?= e($run['state']) ?>">
+    <div class="head">
+      <h2><i class="dot state-<?= e($run['state']) ?>"></i>/fodo:<?= e($run['cmd']) ?><?= $runTitle !== '' ? ' · ' . e($runTitle) : '' ?></h2>
+      <small><b class="run-state-label"><?= e(RUN_STATES[$run['state']]) ?></b> · model <?= e($run['model']) ?> · permissions <?= e($run['mode']) ?> · subagents <?= $run['subagents'] ? 'on' : 'off' ?> · started <?= e(ago($run['started'])) ?> · <code><?= e($run['dir']) ?>/out.jsonl</code></small>
+    </div>
+    <div class="body">
+      <div class="run-log"><?= $runLog['html'] !== '' ? $runLog['html'] : '<p class="empty">no output yet</p>' ?></div>
+      <?php if ($run['state'] === 'working'): ?>
+        <p class="run-working"><span class="spinner"></span> Claude is working; this page reloads every 5 seconds.</p>
+        <form method="post" action="/act" class="act"><?= token_field() ?><input type="hidden" name="do" value="stop"><input type="hidden" name="id" value="<?= e($run['id']) ?>"><button type="submit" class="btn-link">Stop this session</button></form>
+      <?php else: ?>
+        <?php $runRound = $runItem !== null ? q_open_round(q_load($runItem['file'])) : null; ?>
+        <?php if ($run['state'] === 'asking' && $runRound !== null && $runBlock !== null): ?>
+          <h3 class="overline">Claude needs your answer</h3>
+          <?= render_rounds(q_load($runItem['file'])) ?>
+          <?= render_question_form($runBlock['idx'], $runItem['base'], $runRound) ?>
+        <?php else: ?>
+          <?php if ($run['state'] === 'failed'): ?><p class="notice error">The session ended with an error.<?php $errTail = trim((string) @file_get_contents($run['dir'] . '/err.log', false, null, max(0, (int) @filesize($run['dir'] . '/err.log') - 600))); if ($errTail !== ''): ?> <code><?= e($errTail) ?></code><?php endif; ?></p><?php endif; ?>
+          <form method="post" action="/act" class="message"><?= token_field() ?><input type="hidden" name="do" value="message"><input type="hidden" name="id" value="<?= e($run['id']) ?>">
+            <label class="overline" for="msg">Send a message to this session</label>
+            <textarea id="msg" name="text" rows="3" required placeholder="It continues the same conversation, for example: also rename that function"></textarea>
+            <div class="actions"><button type="submit" class="btn">Send</button>
+              <?php if ($runBlock !== null): ?><a class="btn-link" href="/diff?repo=<?= $runBlock['idx'] ?>">Changes in the working tree</a><?php endif; ?></div>
+          </form>
+        <?php endif; ?>
+      <?php endif; ?>
+    </div>
+  </article>
+<?php elseif ($askView): ?>
+  <p class="crumbs"><a href="./?repo=<?= $pageBlock['idx'] ?>">&larr; <?= e($pageBlock['repo']['name']) ?></a></p>
+  <?php $askDoc = q_load($pageItem['file']); $askRound = q_open_round($askDoc); ?>
+  <article class="card ask">
+    <div class="head"><h2>Questions · <?= e(frontmatter($pageItem['file'])['title'] ?? $pageItem['base']) ?></h2><small><code><?= e(q_sidecar($pageItem['base'])) ?></code> next to the item holds every round</small></div>
+    <div class="body">
+      <?= render_rounds($askDoc) ?>
+      <?php if ($askRound !== null): ?>
+        <?= render_question_form($pageBlock['idx'], $pageItem['base'], $askRound) ?>
+      <?php elseif ($askDoc === null || $askDoc['rounds'] === []): ?>
+        <p class="empty">No questions were asked about this item.</p>
+      <?php else: ?>
+        <p class="empty">No open questions.</p>
+      <?php endif; ?>
+    </div>
+  </article>
+<?php elseif ($editView): ?>
+  <p class="crumbs"><a href="./?repo=<?= $pageBlock['idx'] ?>">&larr; <?= e($pageBlock['repo']['name']) ?></a></p>
+  <?php
+    $raw = str_replace("\r\n", "\n", (string) @file_get_contents($pageItem['file']));
+    $editBody = $editState !== null ? $editState['body'] : (str_starts_with($raw, "---\n") && ($end = strpos($raw, "\n---\n", 3)) !== false ? ltrim(substr($raw, $end + 5), "\n") : $raw);
+  ?>
+  <?php if ($editState !== null): ?><p class="notice error"><?= e($editState['error']) ?></p><?php endif; ?>
+  <article class="card edit">
+    <div class="head"><h2>Edit · <?= e(frontmatter($pageItem['file'])['title'] ?? $pageItem['base']) ?></h2><small><code><?= e($pageItem['base']) ?></code> · the text below the frontmatter; the <code># heading</code> is the title</small></div>
+    <div class="body">
+      <form method="post" action="/act" class="edit"><?= token_field() ?>
+        <input type="hidden" name="repo" value="<?= $pageBlock['idx'] ?>"><input type="hidden" name="item" value="<?= e($pageItem['base']) ?>"><input type="hidden" name="do" value="edit">
+        <input type="hidden" name="hash" value="<?= e($editState !== null ? $editState['hash'] : sha1($raw)) ?>">
+        <textarea name="body" rows="30" spellcheck="false" required><?= e($editBody) ?></textarea>
+        <div class="actions"><button type="submit" class="btn">Save</button><a class="btn-link" href="./?repo=<?= $pageBlock['idx'] ?>">Cancel</a></div>
+      </form>
+    </div>
+  </article>
+<?php elseif ($diffView): ?>
+  <p class="crumbs"><a href="./?repo=<?= $pageBlock['idx'] ?>">&larr; <?= e($pageBlock['repo']['name']) ?></a></p>
+  <?php $diffWorking = run_working(dirname($pageBlock['todo'], 2)); ?>
+  <article class="card diff">
+    <div class="head"><h2>Changes · <?= e($pageBlock['repo']['name']) ?></h2><small>the working tree against the last commit (<code>git status --short</code>, <code>git diff HEAD</code>); read-only</small></div>
+    <div class="body">
+      <?php if (trim($diffStatus) === ''): ?>
+        <p class="empty">Nothing changed since the last commit.</p>
+      <?php else: ?>
+        <h3 class="overline">Changed files</h3>
+        <pre class="status"><?= e(rtrim($diffStatus)) ?></pre>
+        <?php if ($diffWorking !== null): ?>
+          <p class="needs-answer"><small>A session is working in this repo: </small><?= run_badge($diffWorking) ?></p>
+        <?php else: ?>
+          <form method="post" action="/act" class="act commit"><?= token_field() ?><input type="hidden" name="repo" value="<?= $pageBlock['idx'] ?>"><input type="hidden" name="do" value="commit">
+            <input type="text" name="subject" placeholder="commit subject (empty: Claude writes one)">
+            <label class="opt">version bump <select name="bump"><?php foreach (BUMPS as $key => $label): ?><option value="<?= e($key) ?>"><?= e($label) ?></option><?php endforeach; ?></select></label>
+            <?= run_options('commit', $config) ?>
+            <button type="submit" class="btn small">Commit</button>
+          </form>
+          <p class="hint">Runs <code>/fodo:commit</code>: stages everything, commits and tags; it never pushes.</p>
+        <?php endif; ?>
+        <h3 class="overline">Diff</h3>
+        <?= trim($diffText) !== '' ? render_diff($diffText) : '<p class="empty">Only new, untracked files (listed above); they have no diff yet.</p>' ?>
+        <?php if ($diffCut): ?><p class="empty">… the diff is longer than 400 KB; the rest is not shown.</p><?php endif; ?>
+      <?php endif; ?>
+    </div>
+  </article>
 <?php elseif ($detail !== null): ?>
   <p class="crumbs"><a href="<?= e($showAll ? './?all=1' : './') ?>">&larr; all repos</a></p>
   <article class="card repo-detail">
@@ -1354,7 +2446,21 @@ $empty  = array_values(array_filter($blocks, fn($b) => $b['data']['busy'] === []
           <?= render_table($detail['data'][$stage], $prefix, $stage) ?>
         <?php endforeach; ?>
       <?php else: ?>
-        <?= render_kanban($detail['data'], $stages, git_last_activity(dirname($detail['todo'], 2)), $repoUrl . '&view=table&all=1') ?>
+        <?php $detailRoot = dirname($detail['todo'], 2); $detailWorking = run_working($detailRoot); ?>
+        <div class="repo-actions">
+          <?php if ($detailWorking !== null): ?>
+            <p class="needs-answer"><small>A session is working in this repo: </small><?= run_badge($detailWorking) ?></p>
+          <?php else: ?>
+            <form method="post" action="/act" class="act add"><?= token_field() ?><input type="hidden" name="repo" value="<?= $detail['idx'] ?>"><input type="hidden" name="do" value="add">
+              <input type="text" name="text" required placeholder="new item: what should change, in your own words">
+              <label class="opt" title="capture it without research; plan or start fills in the rest"><input type="checkbox" name="quick" value="1"> quick</label>
+              <?= run_options('add', $config) ?>
+              <button type="submit" class="btn small">Add item</button>
+            </form>
+          <?php endif; ?>
+          <a class="btn-link" href="/diff?repo=<?= $detail['idx'] ?>">Changes &amp; commit</a>
+        </div>
+        <?= render_kanban($detail['data'], $stages, git_last_activity($detailRoot), $repoUrl . '&view=table&all=1', ['idx' => $detail['idx'], 'repo' => $detailRoot, 'config' => $config, 'working' => $detailWorking]) ?>
       <?php endif; ?>
     </div>
   </article>

@@ -39,6 +39,8 @@ Arguments (optional commit subject): $ARGUMENTS
    (<reason>)?" Options, the proposal first and marked "(Recommended)": the proposed level, the
    other two levels with their resulting version, and "No bump". The user's choice is final; do not
    re-ask. "Other" with text replaces the subject.
+   When the session was started headless by the dashboard, do not ask: the bump level is in the
+   system prompt when the user chose one there, else use your proposal; say which in the report.
 
 5. **Version files** (only after a confirmed bump): `semver.sh set <next>`; it prints one line per
    file it wrote and fails when there is none. Show those lines.

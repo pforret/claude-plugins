@@ -14,6 +14,9 @@ Arguments (item id, optionally followed by the word "execute"): $ARGUMENTS
 `<id>` is `n` (planned) or `Pn` (plan); a trailing `execute` is accepted and ignored. On a `Bn` item
 that has `waiting_on` (marked with `/fodo:wait`), run `fodo.sh resume <path>`, say it is no longer
 waiting and continue with step 3 on it. On any other `Bn` item say it is already busy and stop.
+When the session was started headless by the dashboard (see "Headless runs (dashboard)" in the
+conventions), a busy item is continued from its Steps and Notes instead, and an open design
+decision is asked through `fodo.sh ask`, never guessed.
 
 0. Run `fodo.sh session` and show its output verbatim when it is not empty: the other busy items
    and the gotchas for files already in the diff are the context for this one.

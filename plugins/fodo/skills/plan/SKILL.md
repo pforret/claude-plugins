@@ -40,6 +40,10 @@ or `Bn` item say it is already in that stage and stop.
    the loop; if the user says "just pick", use your recommendation and note that in the decision.
    When the user cannot answer (needs to check something), stop here, leave the item in `plan/`
    with its current confidence, and say what is still open.
+   When the session was started headless by the dashboard, there is no AskUserQuestion: hand each
+   round to `fodo.sh ask` and end the turn, as "Headless runs (dashboard)" in the conventions
+   describes; the same goes for the question of step 6b. Such a run also continues an item that
+   is already in `plan/` without a `## PRP` (skip step 2), using the rounds that were sent.
 6. **Write the PRP**: append the sections from `${CLAUDE_PLUGIN_ROOT}/reference/prp_template.md` to
    the item file (after `## Acceptance criteria`), fully filled in. If the item already has a `## PRP`
    (it was sent back by `/fodo:review` for re-planning), replace that section, from `## PRP` up to the

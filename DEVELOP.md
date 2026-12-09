@@ -16,11 +16,23 @@ and validating the plugins.
 
 ```bash
 claude --plugin-dir plugins/fodo          # load the working copy for one session (/reload-plugins after edits)
-bats tests/                               # helper (fodo.sh, semver.sh), release and dashboard-server tests
+bats tests/                               # helper (fodo.sh, semver.sh), sessions (agent.sh), release and dashboard tests
 shellcheck plugins/fodo/scripts/*.sh
-php -l plugins/fodo/dashboard/index.php
+php -l plugins/fodo/dashboard/index.php && php -l plugins/fodo/scripts/questions.php
 claude plugin validate --strict plugins/fodo
 claude plugin validate --strict .         # marketplace.json
+```
+
+The tests never start a real Claude session: `tests/claude-stub.sh` stands in for the `claude` CLI
+(`agents` prints a fixture, `-p` records its arguments and prints a canned session). To try the
+dashboard's buttons with real sessions, use the sandbox: its own registry, port and throwaway repo,
+so your own dashboard, `~/.claude/todo/` and repos stay untouched.
+
+```bash
+bin/sandbox.sh            # scratch repo with one backlog item, dashboard on http://127.0.0.1:7791/, haiku by default
+bin/sandbox.sh status     # is it running, which sessions were started
+bin/sandbox.sh stop       # stop the dashboard and any working session
+bin/sandbox.sh clean      # stop and delete /tmp/fodo-sandbox
 ```
 
 The cheatsheet PDF is rendered from `assets/cheatsheet.html` (edit the HTML, then re-render):
@@ -53,6 +65,7 @@ version equal, runs the checks, tags and pushes. Details and directory-submissio
 .claude-plugin/marketplace.json   marketplace "pforret-claude": one entry per plugin
 plugins/fodo/                     the fodo plugin (manifest, skills, scripts, reference, dashboard)
 bin/release.sh                    bump VERSION.md + plugin.json, check, tag, push
+bin/sandbox.sh                    try the dashboard's buttons with real sessions, away from your own setup
 tests/                            bats tests
 assets/                           README images (not part of any plugin)
 docs/                             project docs (mkdocs), publishing steps, this repo's own docs/todo items

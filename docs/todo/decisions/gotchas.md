@@ -16,3 +16,7 @@ One line each, newest last. Start a line with `path/to/file:` and the session-st
 - 2026-11-01 plugins/fodo/scripts/semver.sh: under set -o pipefail an empty 'git tag | grep' pipeline exits non-zero; add || true or the helper dies on repos without tags
 - 2026-11-01 bin/release.sh: --help prints the header by line numbers (sed -n '2,9p'); widen the range when adding header comment lines
 - 2026-11-06 plugins/fodo/reference/changelog.md: a promotion rewrites the [Unreleased]: footer link base; it is the one existing line the changelog skills may change
+- 2026-12-09 tests/web.bats: bats run() declares a local T, so a helper function called through `run` sees T=1; use another variable ($TMP) inside such helpers
+- 2026-12-09 plugins/fodo/scripts/agent.sh: the real claude CLI reads a prompt that starts with a dash as an option and exits; always pass the prompt after '--'
+- 2026-12-09 plugins/fodo/scripts/agent.sh: under acceptEdits the allowlist only matches a helper call that is the whole command (no heredoc, pipe, && or ;); headless rules must say 'as a single command' and hand data over in a file
+- 2026-12-09 plugins/fodo/scripts/valet.sh: after ~/.claude/todo/dashboard is re-pointed, PHP under Valet keeps serving the previous plugin version for about 100 seconds; wait before judging a change on fodo.test

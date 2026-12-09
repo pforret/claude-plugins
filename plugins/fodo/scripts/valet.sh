@@ -9,7 +9,8 @@
 #   valet.sh unlink-todolist remove the old todo skill's todolist site (only if it points into ~/.claude/skills/todo)
 #
 # Links: <valet home>/Sites/fodo -> ~/.claude/todo/dashboard -> <plugin>/dashboard (re-pointed by fodo.sh/web.sh
-# after plugin updates). ~/.claude/todo/claude-bin holds the absolute path of `claude` for the /agents page.
+# after plugin updates). ~/.claude/todo/claude-bin holds the absolute path of `claude` and ~/.claude/todo/path the
+# PATH of the shell that linked it, because Valet's PHP-FPM has neither.
 set -euo pipefail
 
 DASH="$(cd "$(dirname "$0")/../dashboard" && pwd)"
@@ -58,7 +59,7 @@ todolist_target() { # prints the target of an old todolist link into the todo sk
 link() {
   local c t
   need_valet
-  cfg paths | grep -qxF "$SITES" ||
+  grep -qxF "$SITES" <<< "$(cfg paths)" ||
     die "Valet does not serve $SITES yet; run once in a terminal: mkdir -p ~/.claude/todo && ln -sfn '$DASH' ~/.claude/todo/dashboard && cd ~/.claude/todo/dashboard && valet link fodo"
   if [ -e "$SITE" ] || [ -L "$SITE" ]; then
     [ -L "$SITE" ] && [ "$(readlink "$SITE")" = "$STABLE" ] ||
@@ -69,6 +70,7 @@ link() {
   [ -L "$SITE" ] || ln -s "$STABLE" "$SITE"
   c=$(command -v claude || true)
   if [ -n "$c" ]; then echo "$c" > "$STATE/claude-bin"; fi
+  printf '%s\n' "$PATH" > "$STATE/path" # PHP-FPM has no PATH; sessions the dashboard starts (scripts/agent.sh) use this one
   echo "linked: $(site_url)"
   case "$(site_url)" in https:*) ;; *) echo "https: run 'valet secure fodo' in a terminal (it asks for your password)" ;; esac
   [ -n "$c" ] || echo "note: claude is not on the PATH, so /agents cannot list sessions"
@@ -82,6 +84,7 @@ status() {
     echo "linked: $(site_url)"
     echo "  $SITE -> $STABLE -> $(readlink "$STABLE" 2>/dev/null || echo '(missing)')"
     if [ -f "$STATE/claude-bin" ]; then echo "  claude: $(cat "$STATE/claude-bin")"; else echo "  claude: not stored (/agents uses the PATH)"; fi
+    if [ -f "$STATE/path" ]; then echo "  path: stored (for the sessions the dashboard starts)"; else echo "  path: not stored; run /fodo:valet again so sessions started from the dashboard find your tools"; fi
   elif [ -e "$SITE" ] || [ -L "$SITE" ]; then
     echo "not linked by fodo: $SITE points at $(readlink "$SITE" 2>/dev/null || echo 'a folder')"
   else
@@ -91,7 +94,7 @@ status() {
 
 unlink_site() {
   if [ -L "$SITE" ] && [ "$(readlink "$SITE")" = "$STABLE" ]; then
-    rm -f "$SITE" "$STABLE" "$STATE/claude-bin"
+    rm -f "$SITE" "$STABLE" "$STATE/claude-bin" "$STATE/path"
     echo "unlinked"
   elif [ -e "$SITE" ] || [ -L "$SITE" ]; then
     die "$SITE was not made by fodo; not touching it"

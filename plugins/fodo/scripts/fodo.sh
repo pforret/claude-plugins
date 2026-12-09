@@ -15,6 +15,12 @@
 #   fodo.sh wait <file> <reason>                   mark a busy item as waiting (waiting_on + waiting_since)
 #   fodo.sh resume <file>                          clear the waiting marker of an item
 #   fodo.sh retype <file> <bug|change|feature>     correct the type of a quick item (size: unknown); renames it
+#   fodo.sh edit <file>                            replace the item's body (below the frontmatter) with stdin
+#   fodo.sh skip <file> [reason]                   record the reason (or stdin) under "## Skipped" and move to skipped/
+#   fodo.sh ask <file> <round.json>                headless skills: store a round of questions in <name>.json (needs PHP)
+#   fodo.sh answer <file> <id> [--pick <k>]… [--decide]   answer one question of the open round (free text on stdin)
+#   fodo.sh send <file>                            close the open round once every question is answered
+#   fodo.sh questions <file> [open|get <id>|json]  the rounds as text / open count (exit 1: none open) / one answer / raw
 #   fodo.sh busy [--all]         busy + plan tables of this repo (or of all registered repos)
 #   fodo.sh repos [prune]        print the registry / remove rows whose path has no docs/todo/ any more
 #   fodo.sh stale [--planned <days>] [--busy <days>]   stale planned/plan/busy items (/fodo:review); read-only
@@ -327,7 +333,7 @@ init() {
 }
 
 reindex() {
-  mkdir -p "$ROOT/someday" "$ROOT/decisions" # repos from before these folders existed get them on their next reindex
+  mkdir -p "$ROOT/plan" "$ROOT/busy" "$ROOT/done" "$ROOT/skipped" "$ROOT/someday" "$ROOT/decisions" # a repo that lacks a stage folder gets it on its next reindex
   write_index "$ROOT" "Todo — planned" "planned"
   write_index "$ROOT/plan" "Todo — plan (PRP ready, waiting for execute; IDs P1, P2, …)" "plan" confidence P
   write_index "$ROOT/busy" "Todo — busy (in progress; IDs B1, B2, …)" "busy" waiting B
@@ -390,7 +396,7 @@ session() ( # session  -> busy items, decision count and the gotchas for files i
         case "$line" in "- "*) ;; *) continue ;; esac
         gpath=$(printf '%s' "$line" | sed -nE 's/^- [0-9]{4}-[0-9]{2}-[0-9]{2} ([^: ]+):.*/\1/p')
         [ -n "$gpath" ] || continue
-        if printf '%s\n' "$changed" | grep -qF -- "$gpath"; then hits="$hits$line"$'\n'; fi
+        if grep -qF -- "$gpath" <<< "$changed"; then hits="$hits$line"$'\n'; fi
       done < "$DEC/gotchas.md"
       if [ -n "$hits" ]; then
         echo "Gotchas for files in your current diff ($DEC/gotchas.md):"
@@ -502,11 +508,12 @@ gotcha() { # gotcha <text...>  -> appends "- <today> <text>" to decisions/gotcha
 set_field() { # set_field <file> <key> <value>  (frontmatter only; key and value go through ENVIRON, so any text is safe)
   local f="$1" key="$2" value="$3"
   [ -f "$f" ] || { echo "not found: $f" >&2; exit 1; }
-  if sed -n '/^---$/,/^---$/p' "$f" | grep -qE "^${key}:"; then
+  if grep -qE "^${key}:" <<< "$(sed -n '/^---$/,/^---$/p' "$f")"; then
     K="$key" V="$value" awk 'BEGIN{k=ENVIRON["K"]":"} /^---$/{fm++} fm==1 && index($0,k)==1 && !d {print ENVIRON["K"] ": " ENVIRON["V"]; d=1; next} {print}' \
       "$f" > "$f.tmp" && mv "$f.tmp" "$f"
   else
-    K="$key" V="$value" awk '/^---$/{fm++} {print} fm==1 && /^status:/ && !d {print ENVIRON["K"] ": " ENVIRON["V"]; d=1}' \
+    # a new key goes right after status:, or at the end of the frontmatter when the item has no status line
+    K="$key" V="$value" awk '/^---$/{fm++; if (fm==2 && !d) {print ENVIRON["K"] ": " ENVIRON["V"]; d=1}} {print} fm==1 && /^status:/ && !d {print ENVIRON["K"] ": " ENVIRON["V"]; d=1}' \
       "$f" > "$f.tmp" && mv "$f.tmp" "$f"
   fi
 }
@@ -541,6 +548,14 @@ resume_item() { # resume_item <file>
   echo "$1"
 }
 
+mv_item() { # mv_item <from> <to>  git mv when that file is tracked, else mv (an item and its sidecar are checked separately)
+  if git -C "$(dirname "$1")" rev-parse --is-inside-work-tree >/dev/null 2>&1 && git ls-files --error-unmatch "$1" >/dev/null 2>&1; then
+    git mv "$1" "$2"
+  else
+    mv "$1" "$2"
+  fi
+}
+
 move_file() { # move_file <file> <target>
   local f="$1" target="$2"
   [ -f "$f" ] || { echo "not found: $f" >&2; exit 1; }
@@ -558,17 +573,16 @@ move_file() { # move_file <file> <target>
   fi
   today=$(date +%Y-%m-%d)
   dest=$(dir_for "$target")
+  mkdir -p "$dest" # a repo from before this stage folder existed
   if [ "$src" = "$root/busy" ] && [ "$target" != busy ]; then # leaving busy: it is not waiting any more
     unset_field "$f" waiting_on
     unset_field "$f" waiting_since
   fi
+  case "$target" in done|skipped) unset_field "$f" asking ;; esac # an open round stays unsent in the archive
   set_field "$f" status "$target"
   [ "$target" = planned ] || set_field "$f" "${target}_at" "$today" # no planned_at: it would read like plan_at
-  if git -C "$(dirname "$f")" rev-parse --is-inside-work-tree >/dev/null 2>&1 && git ls-files --error-unmatch "$f" >/dev/null 2>&1; then
-    git mv "$f" "$dest/"
-  else
-    mv "$f" "$dest/"
-  fi
+  mv_item "$f" "$dest/$(basename "$f")"
+  [ ! -f "${f%.md}.json" ] || mv_item "${f%.md}.json" "$dest/$(basename "${f%.md}.json")" # question sidecar travels with the item
   reindex
   if [ "$target" = busy ]; then
     basename "$f" > "$ROOT/.current"
@@ -588,15 +602,90 @@ retype() { # retype <file> <bug|change|feature>  correct the guessed type of a q
   if [ "$old" = "$type" ]; then echo "$f"; return 0; fi
   new="${base%%.*}.$type.${base#*.*.}"
   [ -e "$dir/$new" ] && { echo "exists: $dir/$new" >&2; exit 1; }
+  [ ! -e "$dir/${new%.md}.json" ] || { echo "exists: $dir/${new%.md}.json" >&2; exit 1; }
   set_field "$f" type "$type"
-  if git -C "$dir" rev-parse --is-inside-work-tree >/dev/null 2>&1 && git ls-files --error-unmatch "$f" >/dev/null 2>&1; then
-    git mv "$f" "$dir/$new"
-  else
-    mv "$f" "$dir/$new"
+  mv_item "$f" "$dir/$new"
+  if [ -f "${f%.md}.json" ]; then
+    mv_item "${f%.md}.json" "$dir/${new%.md}.json"
+    set_field "$dir/$new" questions "${new%.md}.json"
+    ! command -v php >/dev/null 2>&1 || php "$SELF_DIR/questions.php" touch "$dir/$new" || true # its "item" field follows the new name
   fi
   reindex
   if [ -f "$ROOT/.current" ] && [ "$(cat "$ROOT/.current")" = "$base" ]; then echo "$new" > "$ROOT/.current"; fi
   echo "$dir/$new"
+}
+
+edit_item() { # edit_item <file>  replace everything below the frontmatter with stdin; the "# " heading sets the title
+  local f="$1" body heading title
+  [ -f "$f" ] || { echo "not found: $f" >&2; exit 1; }
+  [ "$(head -1 "$f")" = "---" ] || { echo "no frontmatter in $f" >&2; exit 1; }
+  body=$(cat)
+  heading=$(grep -m1 -E '^# ' <<< "$body" || true)
+  [ -n "$heading" ] || { echo "the body needs a '# <title>' heading" >&2; exit 1; }
+  title=$(flatten "${heading#\# }")
+  [ -n "$title" ] || { echo "the body needs a '# <title>' heading" >&2; exit 1; }
+  { awk '/^---$/ { c++; print; if (c == 2) exit; next } { print }' "$f"; echo; printf '%s\n' "$body"; } > "$f.tmp" && mv "$f.tmp" "$f"
+  [ "$(field "$f" title)" = "$title" ] || set_field "$f" title "$title"
+  reindex
+  echo "$f"
+}
+
+skip_item() { # skip_item <file> [reason...]  (reason from stdin when not given) -> "## Skipped" + move to skipped/
+  local f="$1" reason; shift
+  [ -f "$f" ] || { echo "not found: $f" >&2; exit 1; }
+  if [ $# -gt 0 ]; then reason="$*"; else reason=$(cat); fi
+  reason=$(printf '%s' "$reason" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')
+  [ -n "$reason" ] || { echo "usage: fodo.sh skip <file> <reason>  (or the reason on stdin)" >&2; exit 1; }
+  printf '\n## Skipped\n\n%s\n' "$reason" >> "$f"
+  move_file "$f" skipped
+}
+
+# ---------------------------------------------------------------- questions (headless runs; scripts/questions.php)
+
+questions_php() { # questions_php <command> <file> [args]  -> runs questions.php; the only helper commands that need PHP
+  command -v php >/dev/null 2>&1 || { echo "questions need PHP 8.1+ (the dashboard needs it too)" >&2; exit 1; }
+  php "$SELF_DIR/questions.php" "$@"
+}
+
+sync_asking() { # sync_asking <file>  -> asking: <questions in the open round>, or no asking field
+  local n
+  n=$(questions_php asking "$1")
+  if [ "${n:-0}" -gt 0 ]; then set_field "$1" asking "$n"; else unset_field "$1" asking; fi
+}
+
+ask_item() { # ask_item <file> <round.json>
+  [ -f "$1" ] || { echo "not found: $1" >&2; exit 1; }
+  questions_php ask "$1" "$2"
+  # the item names its sidecar from the moment it exists, so a reader of the .md knows there is one
+  [ -n "$(field "$1" questions)" ] || set_field "$1" questions "$(basename "${1%.md}.json")"
+  sync_asking "$1"
+}
+
+answer_item() { # answer_item <file> <id> [--pick <k>]... [--decide]   (free text on stdin)
+  [ -f "$1" ] || { echo "not found: $1" >&2; exit 1; }
+  questions_php answer "$@"
+  sync_asking "$1"
+  echo "$1"
+}
+
+send_item() { # send_item <file>
+  [ -f "$1" ] || { echo "not found: $1" >&2; exit 1; }
+  questions_php send "$1"
+  sync_asking "$1"
+  echo "$1"
+}
+
+questions_cmd() { # questions_cmd <file> [open|get <id>|json]
+  local f="$1"; shift
+  [ -f "$f" ] || { echo "not found: $f" >&2; exit 1; }
+  case "${1:-}" in
+    "")   questions_php show "$f" ;;
+    open) questions_php open "$f" ;;
+    json) questions_php json "$f" ;;
+    get)  [ -n "${2:-}" ] || { echo "usage: fodo.sh questions <file> get <id>" >&2; exit 1; }
+          questions_php get "$f" "$2" ;;
+    *)    echo "usage: fodo.sh questions <file> [open|get <id>|json]" >&2; exit 1 ;;
+  esac
 }
 
 current() { # path of the item last moved to busy; falls back to the only busy item
@@ -702,7 +791,7 @@ pick() { # pick a backlog, plan or busy item and hand it to Claude Code (/fodo:p
 }
 
 usage() {
-  sed -n '5,24p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '5,30p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 # ---------------------------------------------------------------- dispatch
@@ -741,6 +830,18 @@ case "$cmd" in
           resume_item "$1" ;;
   retype) [ $# -ge 2 ] || { echo "usage: fodo.sh retype <file> <bug|change|feature>" >&2; exit 1; }
           retype "$1" "$2" ;;
+  edit) [ $# -ge 1 ] || { echo "usage: fodo.sh edit <file>  (new body on stdin)" >&2; exit 1; }
+        edit_item "$1" ;;
+  skip) [ $# -ge 1 ] || { echo "usage: fodo.sh skip <file> <reason>  (or the reason on stdin)" >&2; exit 1; }
+        skip_item "$@" ;;
+  ask) [ $# -ge 2 ] || { echo "usage: fodo.sh ask <file> <round.json>" >&2; exit 1; }
+       ask_item "$1" "$2" ;;
+  answer) [ $# -ge 2 ] || { echo "usage: fodo.sh answer <file> <id> [--pick <k>]... [--decide]  (free text on stdin)" >&2; exit 1; }
+          answer_item "$@" ;;
+  send) [ $# -ge 1 ] || { echo "usage: fodo.sh send <file>" >&2; exit 1; }
+        send_item "$1" ;;
+  questions) [ $# -ge 1 ] || { echo "usage: fodo.sh questions <file> [open|get <id>|json]" >&2; exit 1; }
+             questions_cmd "$@" ;;
   busy) busy_cmd "${1:-}" ;;
   repos) repos_cmd "${1:-}" ;;
   stale) stale "$@" ;;

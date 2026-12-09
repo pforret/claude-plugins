@@ -22,12 +22,36 @@ anyone else.
   repos have a Claude Code session running. It uses only the working folder, session name and
   busy/idle status, and does not store them.
 - **Claude Code agent list:** the dashboard's `/agents` page runs `claude agents --json --all` on your
-  computer to list your sessions. That is the only command the dashboard runs, and it is your own
-  locally installed Claude Code CLI; the dashboard never downloads or executes fetched code. When you open a session there, it reads the end of that session's
+  computer to list your sessions. It is your own locally installed Claude Code CLI; the dashboard
+  never downloads or executes fetched code. When you open a session there, it reads the end of that session's
   transcript in `~/.claude/projects/` to show its title, your last prompt and Claude's last reply.
   This is shown only on the page on `127.0.0.1` and is not stored or sent anywhere.
 - **Repo details for the dashboard:** the time of the last git activity from `.git/logs/HEAD` and the
   repo's favicon file, if it has one.
+- **Actions from the dashboard:** when you click a button on a repo's page, the dashboard changes
+  files in that repo and may start Claude Code for you:
+  - *Edit, skip, someday, wait and answering questions* run fodo's own helper script
+    (`scripts/fodo.sh`) in that repo, which changes files under `docs/todo/` only.
+  - *Add, plan, start, done and commit* start your locally installed Claude Code CLI as a
+    background session in that repo (`claude -p "/fodo:<command> …"`), with the model and the
+    permission mode you set on the settings page (`acceptEdits` or `auto`; never
+    `bypassPermissions`). That session works like one you start yourself: it reads and changes
+    files in the repo and your conversation is processed by Claude. It runs under your own Claude
+    Code login; the dashboard passes on no API keys.
+  - *The changes page* runs `git status` and `git diff` in that repo and shows the result.
+  These four programs (the `claude` CLI, two fodo scripts and `git`) are the only ones the
+  dashboard runs, and nothing from a repo is ever executed by the dashboard itself.
+- **Session logs:** each session started from the dashboard writes its output to
+  `~/.claude/todo/runs/<id>/` on your computer (what Claude said and did, the prompts you sent).
+  The dashboard shows these logs on its Runs pages; they are removed after 30 days.
+- **Questions and answers:** when such a session asks you something, the questions, their options
+  and your answers are stored in a `.json` file next to the item in the repo's `docs/todo/`. It is
+  part of your repo, like the item.
+- **Protection of these actions:** the dashboard only answers requests for your computer's own
+  names (`127.0.0.1`, `localhost`, `fodo.test`), and every change needs a secret that only your
+  dashboard pages carry (`~/.claude/todo/token`), so another website open in your browser cannot
+  trigger them. `~/.claude/todo/path` keeps the PATH of the shell that started the dashboard, so
+  the sessions find your tools.
 
 The dashboard is served by PHP's built-in web server on `127.0.0.1` only, so other computers can't
 reach it. With `/fodo:valet` it is served by your own Laravel Valet as `fodo.test`, which Valet also

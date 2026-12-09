@@ -8,7 +8,8 @@
 #   web.sh stop             stop the server
 #   web.sh status           print whether it runs and where
 #
-# State (pid, port, log) lives next to the registry in ${TODO_REGISTRY_DIR:-~/.claude/todo}.
+# State (pid, port, log, and `path`: this shell's PATH for the sessions the dashboard starts) lives next to the
+# registry in ${TODO_REGISTRY_DIR:-~/.claude/todo}. Stopping the server does not stop those sessions.
 set -euo pipefail
 
 DIR="$(cd "$(dirname "$0")/../dashboard" && pwd)"
@@ -54,6 +55,7 @@ start() {
     exit 1
   fi
   mkdir -p "$STATE"
+  printf '%s\n' "$PATH" > "$STATE/path" # the PATH of this shell, for sessions the dashboard starts (scripts/agent.sh)
   nohup php -S "127.0.0.1:$port" -t "$DIR" >"$LOG" 2>&1 &
   echo $! > "$PIDFILE"
   echo "$port" > "$PORTFILE"

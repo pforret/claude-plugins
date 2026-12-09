@@ -101,6 +101,8 @@ on this machine only):
 | `/fodo:repos [prune]` | list all the repos fodo knows about, or drop the ones that are gone |
 
 The dashboard (`/fodo:web` or `http://fodo.test`) shows the same overview of all repos in the browser.
+From a repo's page you can also run the whole workflow there: add an item, plan it, answer Claude's
+questions, start it, review the changes, finish and commit, without a terminal.
 
 **In a terminal**, after `/fodo:cli`: the `fodo` command is the helper script the skills use
 (`plugins/fodo/scripts/fodo.sh`). It works from any folder inside a repo; in a repo without
@@ -121,6 +123,12 @@ The dashboard (`/fodo:web` or `http://fodo.test`) shows the same overview of all
 | `fodo wait <file> <reason>` | mark a busy item as waiting for something |
 | `fodo resume <file>` | clear the waiting marker |
 | `fodo retype <file> <bug\|change\|feature>` | correct the type of a quick item (renames it, prints the new path) |
+| `fodo edit <file>` | replace the item's text below the frontmatter with stdin; the `# heading` sets the title |
+| `fodo skip <file> [reason]` | record the reason (or stdin) under `## Skipped` and move the item to `skipped/` |
+| `fodo ask <file> <round.json>` | headless sessions: store a round of questions in the item's `<name>.json` (needs PHP) |
+| `fodo answer <file> <id> [--pick <k>]… [--decide]` | answer one question of the open round; free text on stdin |
+| `fodo send <file>` | close the open round once every question has an answer |
+| `fodo questions <file> [open\|get <id>\|json]` | every round as text; `open`: number of open questions (exit 1 when no round is open); `get 1.2`: one answer |
 | `fodo stale [--planned <days>] [--busy <days>]` | stale backlog, plan and busy items (used by `/fodo:review`); read-only |
 | `fodo decide <title> [--item <file>] [--by <skill>]` | write a decision skeleton into `decisions/` and print its path |
 | `fodo gotcha <text>` | append a dated line to `decisions/gotchas.md` |

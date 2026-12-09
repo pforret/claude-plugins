@@ -289,7 +289,7 @@ Lists the registry of repos that use fodo on this machine (`~/.claude/todo/repos
 
 Usage: `/fodo:web [stop|status|<port>]`
 
-Starts this dashboard with PHP's built-in server on `http://127.0.0.1:7787/` (or the port you give, or `$TODO_WEB_PORT`), or reuses the one that already runs. The server keeps running after the Claude session ends; `stop` stops it, `status` tells whether and where it runs. Needs PHP 8.1+ (`brew install php`); the rest of fodo works without PHP.
+Starts this dashboard with PHP's built-in server on `http://127.0.0.1:7787/` (or the port you give, or `$TODO_WEB_PORT`), or reuses the one that already runs. From a repo's page you can then add, plan, start and finish items and answer Claude's questions without a terminal. The server keeps running after the Claude session ends; `stop` stops it, `status` tells whether and where it runs. Needs PHP 8.1+ (`brew install php`); the rest of fodo works without PHP.
 
 ```text
 /fodo:web
@@ -341,6 +341,12 @@ After `/fodo:cli`, `fodo` is the same helper script the skills use (`scripts/fod
 | `fodo wait <file> <reason>` | mark a busy item as waiting for something |
 | `fodo resume <file>` | clear the waiting marker |
 | `fodo retype <file> <bug\|change\|feature>` | correct the type of a quick item (renames it, prints the new path) |
+| `fodo edit <file>` | replace the item's text below the frontmatter with stdin; the `# heading` sets the title |
+| `fodo skip <file> [reason]` | record the reason (or stdin) under `## Skipped` and move the item to `skipped/` |
+| `fodo ask <file> <round.json>` | headless sessions: store a round of questions in the item's `<name>.json` (needs PHP) |
+| `fodo answer <file> <id> [--pick <k>]… [--decide]` | answer one question of the open round; free text on stdin |
+| `fodo send <file>` | close the open round once every question has an answer |
+| `fodo questions <file> [open\|get <id>\|json]` | every round as text; `open`: number of open questions (exit 1 when no round is open); `get 1.2`: one answer |
 | `fodo stale [--planned <days>] [--busy <days>]` | stale backlog, plan and busy items (used by `/fodo:review`); read-only |
 | `fodo decide <title> [--item <file>] [--by <skill>]` | write a decision skeleton into `decisions/` and print its path |
 | `fodo gotcha <text>` | append a dated line to `decisions/gotchas.md` |
@@ -366,11 +372,11 @@ One markdown file per item, named `<yyyy-mm-dd>.<bug|change|feature>.<slug>.md`,
 
 ### Can I edit the files by hand?
 
-Yes, the items are yours. Leave the `index.md` files and `docs/todo/.current` alone: fodo rebuilds them from the item files on every command.
+Yes, the items are yours. Leave the `index.md` files and `docs/todo/.current` alone: fodo rebuilds them from the item files on every command. Leave an item's `.json` file (Claude's questions and your answers) to the dashboard and the helper as well.
 
 ### Does fodo commit or push anything?
 
-Only `/fodo:commit` commits (and tags), and only when you run it. Everything else just writes files under `docs/todo/` (and the code changes you ask for in `/fodo:start`). Nothing in fodo ever pushes.
+Only `/fodo:commit` commits (and tags), and only when you run it or click Commit on the dashboard's changes page. Everything else just writes files under `docs/todo/` (and the code changes you ask for in `/fodo:start`). Nothing in fodo ever pushes.
 
 ### What happens when I open a Claude session in a repo with busy items?
 
@@ -378,7 +384,28 @@ Nothing happens by itself: fodo ships no hooks. The first `/fodo:list`, `/fodo:a
 
 ### What does this dashboard show, and can it change things?
 
-Every registered repo with its busy, plan and backlog items (`Show someday / done / skipped` adds the rest); click a repo for its kanban board and a card for its details. The Agents page lists your Claude Code sessions. The dashboard only reads files; the one thing it writes is your font and color choice from the settings page (`~/.claude/todo/config.json`).
+Every registered repo with its busy, plan and backlog items (`Show someday / done / skipped` adds the rest); click a repo for its kanban board and a card for its details. The Agents page lists your Claude Code sessions.
+
+It can change things, and only when you click a button. On a repo's page each item has the buttons of its stage: Plan, Start and Done start a Claude Code session in the background; Edit, Skip, Someday, Wait and Resume change the item directly. The page can also add an item and, under "Changes & commit", show the working tree and commit it. Every change goes through fodo's helper script, so the indexes stay correct. Besides that it writes your settings (`~/.claude/todo/config.json`) and the logs of the sessions it started (`~/.claude/todo/runs/`).
+
+### How do I work from the dashboard without a terminal?
+
+1. Open a repo and type what you want under "Add item". A session files it in the backlog.
+2. Click the card, choose a model and click **Plan**. The Runs page shows the session working.
+3. When Claude has questions the item shows "needs your answer". Pick an option for each, type a text, or choose "You decide" to take Claude's recommendation. **Save** keeps your answers for later; **Send answers** continues the session.
+4. Read the plan in the item's panel (**Edit** changes it), then click **Start**, with another model if you like. Answer its questions the same way.
+5. Look at **Changes** to see what was changed, send the session a message if something is missing, then click **Done**. It checks the acceptance criteria and archives the item.
+6. **Commit** on the changes page commits and tags; nothing is ever pushed.
+
+One session works per repo at a time. A session started here has no terminal, so Claude cannot show permission prompts: the settings page sets, per command, whether it may only edit files and run fodo's helper (`acceptEdits`) or decide per command itself (`auto`). Tool calls that were refused are listed in the session's log.
+
+### Where are Claude's questions and my answers kept?
+
+In a file next to the item: `docs/todo/…/<item>.json`; the item names it in its frontmatter (`questions: <item>.json`) from the moment it exists. It holds every round of questions that was asked about the item, with all options and the ones you took, and it moves with the item to `done/`. `fodo questions <item> open` tells whether questions are open, `fodo questions <item> get 1.2` prints the answer to question 1.2, and the item's panel on the dashboard lists the rounds. Sessions you run in a terminal ask in the terminal and do not write this file.
+
+### Can I see what a background session is doing?
+
+Yes: the Runs button lists every session started from the dashboard. Click one to read its log as it grows: what Claude says, each tool call with its output, refused calls and your own prompts, each marked with its own label and colour. Claude's thinking is not part of that output; the log only shows that it thought. The raw output is in `~/.claude/todo/runs/<id>/out.jsonl`.
 
 ### What is the small icon next to a repo name?
 
@@ -386,4 +413,4 @@ The repo's project type, from a marker file in its root: Claude marketplace (`.c
 
 ### Where is my data?
 
-In each repo's `docs/todo/`, plus the machine-local registry and dashboard settings in `~/.claude/todo/`. Nothing is sent anywhere.
+In each repo's `docs/todo/`, plus the machine-local registry, dashboard settings and the logs of the sessions started from the dashboard (`runs/`, kept for 30 days) in `~/.claude/todo/`. Fodo sends nothing anywhere; a Claude Code session, also one started from the dashboard, talks to Claude like any other.

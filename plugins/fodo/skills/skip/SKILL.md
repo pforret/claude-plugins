@@ -14,5 +14,6 @@ Arguments (item id; empty = the current item): $ARGUMENTS
 Empty id = current item. Any table is allowed.
 
 1. **Ask the user for the reason** (AskUserQuestion, free text). Never guess or skip without one.
-2. Append `## Skipped\n\n<reason>` to the item file (resolve it with `fodo.sh path <id>`).
-3. Move: `fodo.sh move-file <path> skipped` (works for planned, plan or busy items). Report the new path.
+2. Resolve the item with `fodo.sh path <id>` and run `fodo.sh skip <path> <reason>`: it appends
+   `## Skipped` with the reason and moves the item to `docs/todo/skipped/` (works for planned, plan
+   or busy items; a question sidecar moves along). Report the new path it prints.

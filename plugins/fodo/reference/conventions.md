@@ -8,6 +8,8 @@ All state lives in the current repo under `docs/todo/`:
 docs/todo/
   index.md                       planned items (numbered table)   ← source for "/fodo:list"
   <yyyy-mm-dd>.<type>.<slug>.md  one planned item per file
+  <yyyy-mm-dd>.<type>.<slug>.json  only when a headless session asked questions about that item: every
+                                 round with its options and answers; travels with the item through the stages
   plan/index.md  + items         planned in depth (PRP written, confidence ≥ 9/10), waiting for start
   busy/index.md  + items         in progress
   done/index.md  + items         finished
@@ -95,6 +97,12 @@ fodo.sh unset <file> <key>                  → remove a frontmatter field and r
 fodo.sh wait <file> <reason>                → mark a busy item as waiting (refuses other items)
 fodo.sh resume <file>                       → clear the waiting marker
 fodo.sh retype <file> <bug|change|feature>  → correct the type of a quick item (renames it, prints the new path)
+fodo.sh edit <file>                         → replace the item's body (below the frontmatter) with stdin; "# heading" = title
+fodo.sh skip <file> [reason]                → append "## Skipped" + the reason (or stdin) and move the item to skipped/
+fodo.sh ask <file> <round.json>             → headless: store a round of questions in <name>.json (see "Headless runs")
+fodo.sh answer <file> <id> [--pick <k>]… [--decide]  → answer one question of the open round (free text on stdin)
+fodo.sh send <file>                         → close the open round once every question has an answer
+fodo.sh questions <file> [open|get <id>|json]  → the rounds as text / open count (exit 1: none open) / one answer / raw
 fodo.sh decide <title> [--item <file>] [--by <skill>]  → write a decision skeleton into decisions/, print its path
 fodo.sh gotcha <text>                       → append "- <date> <text>" to decisions/gotchas.md, print the path
 fodo.sh busy [--all]                        → busy + plan tables of this repo (--all: of every registered repo)
@@ -102,6 +110,69 @@ fodo.sh repos [prune]                       → print the global registry / drop
 fodo.sh pick                                → terminal only: choose a backlog/plan/busy item (fzf or a number) and open
                                               Claude Code with /fodo:plan or /fodo:start on it; skills never call it
 fodo.sh stale [--planned <days>] [--busy <days>]  → table of stale planned/plan/busy items for /fodo:review (read-only)
+```
+
+## Headless runs (dashboard)
+
+The dashboard starts skills as headless Claude Code sessions (`scripts/agent.sh` runs
+`claude -p "/fodo:<cmd> <item filename>"`). Such a session is told so in its system prompt. No user
+is at a terminal and AskUserQuestion does not exist there, so these rules replace it. They apply
+only then; in a normal session the skills ask with AskUserQuestion as written.
+
+- **One helper call per command.** Run every `fodo.sh` call as a single command with nothing else on
+  the line (no `&&`, `;`, pipe or heredoc): the session's permission allowlist only matches the
+  whole command.
+- **At the start**, when the command is about an item, run `fodo.sh questions <item path>`. Rounds
+  marked "sent" are answers the user already gave; never ask those again. This is also how a new
+  session continues when the one that asked is gone.
+- **To ask**, write the questions of that step (the same content the AskUserQuestion call would
+  have had: options, the recommended one first, the trade-off as the note) as one round to a new
+  file next to the item, named like the item but ending in `.round.json`, with the Write tool:
+
+  ```json
+  {"skill": "plan", "questions": [
+    {"kind": "one", "question": "Which storage?", "options": [
+      {"label": "SQLite", "note": "one file, no server", "recommended": true},
+      {"label": "Redis", "note": "faster, needs a service"}]},
+    {"kind": "text", "question": "What is the cache folder called?", "options": []}
+  ]}
+  ```
+
+  `kind` is `one` (exactly one option is taken), `many` (several may be taken) or `text` (free
+  text, no options). Then run `fodo.sh ask <item path> <round file>`: it validates the round, stores
+  it in the item's `<name>.json`, removes the round file and sets `questions: <name>.json` and
+  `asking: <n>` in the item. On an
+  error fix the file and run it again. Then end the turn with one line saying how many questions
+  wait. Never continue past the asking step in that turn, never pick an answer yourself, and never
+  write or edit `<name>.json` yourself.
+- **When resumed**, run `fodo.sh questions <item path>` and take the newly sent round as the
+  user's reply. "you decide" means: use your recommendation and record it as a default. Continue the
+  step that asked.
+- **A question that is not about an item is not asked.** Use the value given in the prompt or the
+  system prompt (`/fodo:commit`: the subject and the bump level), else the skill's recommended
+  option, and say so in the final message. `/fodo:add` makes no two-minute offer.
+- **A run that takes over is not stopped by the stage rules** (the session that began the work is
+  gone): `/fodo:plan` on an item that is already in `plan/` but has no `## PRP` yet continues the
+  planning from the sent rounds, and `/fodo:start` on an item that is already busy continues it
+  from its Steps and Notes.
+
+**The sidecar** `<name>.json` sits next to `<name>.md`, is created by the first `ask` and is moved
+and renamed with the item. Only `scripts/questions.php` writes it (through `fodo.sh ask`, `answer`
+and `send`, which need PHP 8.1+; nothing else in the helper does). A round is open while its `sent`
+is null, and at most one round is open per item; a question is open while its `answer` is null.
+An answer holds `picked` (the labels of the taken options), `text` (free text or a remark) and
+`decide` (true = "you decide"). Answers can be changed until the round is sent; a sent round is
+frozen. The item refers to its sidecar: the first `ask` adds `questions: <name>.json` to the item's
+frontmatter, and the field stays (a rename updates it). The item's `asking: <n>` field (questions
+in the open round) exists only while a round is open, so lists can show "needs your answer"
+without reading the sidecar.
+
+```json
+{"item": "2026-12-05.feature.example.md", "rounds": [
+  {"round": 1, "skill": "plan", "asked": "2026-12-08", "sent": "2026-12-08", "questions": [
+    {"id": "1.1", "kind": "one", "question": "Which storage?",
+     "options": [{"label": "SQLite", "note": "one file", "recommended": true}, {"label": "Redis", "note": "faster"}],
+     "answer": {"picked": ["SQLite"], "text": "", "decide": false}}]}]}
 ```
 
 ## Auto-init
@@ -123,7 +194,18 @@ whose path or `docs/todo/` is gone give a warning and `/fodo:repos prune` remove
 
 `/fodo:web` serves the dashboard (PHP built-in server on `http://127.0.0.1:7787/`), which renders
 the same registry: per repo the planned, plan and busy tables, with `?all=1` adding done and
-skipped. It reads the markdown files at request time, so it is always current. `/config` on the
+skipped. It reads the markdown files at request time, so it is always current.
+
+The dashboard can also run the workflow. On a repo's page every item has the buttons of its stage
+(plan, start, done, edit, skip, someday, wait), and the page can add an item and, on `/diff`, show
+the working tree and commit. Buttons that need Claude start a headless session (see "Headless
+runs"); `/runs` lists those sessions of all repos and `/run?id=…` shows one: its log, read from
+`~/.claude/todo/runs/<run-id>/out.jsonl`, the open questions as a form, and a message box once it
+has ended. `/ask?repo=…&item=…` answers an item's questions without a run. One session works per
+repo at a time. Model and subagents are chosen per click; `/config` holds the defaults and the
+permission mode per command (`acceptEdits` or `auto`). Every change is a POST to `/act` that
+carries the token of `~/.claude/todo/token`; requests for another host name are refused; every
+item change goes through `fodo.sh`. `/config` on the
 dashboard sets the header font, the body font and the color scheme (Light Colors = default, Light
 Monochrome, Dark Colors, Dark Monochrome) and saves them in `~/.claude/todo/config.json`, next to the
 registry. The overview also shows live Claude Code sessions per repo ("agent working" / "agent
@@ -134,8 +216,10 @@ minute.
 `<valet home>/Sites/fodo` → `~/.claude/todo/dashboard` → the plugin's `dashboard/`. It never runs
 `valet` or `sudo`. `fodo.sh` and `web.sh` re-point `~/.claude/todo/dashboard` at their own plugin
 version whenever that link exists, so the site follows plugin updates (and, while developing with
-`--plugin-dir`, the working copy). `~/.claude/todo/claude-bin` holds the absolute `claude` path for
-`/agents`, because Valet's PHP-FPM has no shell PATH.
+`--plugin-dir`, the working copy). `~/.claude/todo/claude-bin` holds the absolute `claude` path and
+`~/.claude/todo/path` the PATH of the shell that ran `/fodo:valet` or `/fodo:web`, because Valet's
+PHP-FPM has no shell PATH; the sessions the dashboard starts use it to find git, php and the
+project's own tools.
 
 `/fodo:cli` puts the helper on the PATH as `fodo`, so `fodo list` or `fodo busy --all` work in any
 terminal: `<chosen dir>/fodo` → `~/.claude/todo/fodo.sh` → the plugin's `scripts/fodo.sh`. The skill
@@ -154,11 +238,15 @@ otherwise it prints `Run in Claude Code: /fodo:<cmd> <id>`.
 - `/fodo:plan` takes planned items only. On a `Pn` or `Bn` item it is a no-op: say the item is
   already in that stage.
 - `/fodo:start` takes `n` or `Pn`. On a `Bn` item it is a no-op: say it is already busy.
+- Exception: a headless run that takes over from a session that is gone, see "Headless runs
+  (dashboard)"
 
 ## Rules
 
 - Never delete item files; every item ends in `done/` or `skipped/`.
 - Never hand-edit an `index.md` or `.current`; always go through the helper.
+- Never write a question sidecar (`<name>.json`) by hand or with the Write tool; `fodo.sh ask`,
+  `answer` and `send` do it.
 - Never create a file in `decisions/` by hand; `fodo.sh decide` and `fodo.sh gotcha` do it. Editing
   the body of a decision afterwards is fine. Never store a `D<n>` in a file; link by filename.
 - Decision files are rare: zero or one per item. Most decisions stay in the item's PRP

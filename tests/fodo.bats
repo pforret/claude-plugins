@@ -701,3 +701,227 @@ pick_fixture() { # backlog 1, plan P1 (confidence 9), busy B1 (waiting), and a s
   [ "$(grep -cxF "$legend" <<< "$output")" -eq 1 ]
   ! grep -q '🐞 bug' docs/todo/index.md docs/todo/plan/index.md docs/todo/busy/index.md
 }
+
+# ---------------------------------------------------------------- edit, skip, questions (sidecar <name>.json; needs php)
+
+round() { # round <file>  a round with a one, a many and a text question
+  cat > "$1" <<'JSON'
+{"skill": "plan", "questions": [
+  {"kind": "one", "question": "Which store?", "options": [
+    {"label": "Redis", "note": "fast"},
+    {"label": "SQLite", "note": "one \"file\"", "recommended": true}]},
+  {"kind": "many", "question": "Which platforms?", "options": [
+    {"label": "macOS", "note": "dev"}, {"label": "Linux", "note": "CI"}, {"label": "Windows", "note": ""}]},
+  {"kind": "text", "question": "Folder name?", "options": []}
+]}
+JSON
+}
+
+@test "edit replaces the body, keeps the frontmatter and follows a new title into the index" {
+  bash "$H" init
+  item docs/todo 2026-10-01.feature.a.md "Old title"
+  bash "$H" reindex
+  run bash -c 'printf "# New \"title\"\n\n## Request\nline with \$(touch x) and | pipe\n" | bash "$0" edit docs/todo/2026-10-01.feature.a.md' "$H"
+  [ "$status" -eq 0 ]
+  [ "$output" = "docs/todo/2026-10-01.feature.a.md" ]
+  grep -qx "title: New 'title'" docs/todo/2026-10-01.feature.a.md
+  grep -qx 'size: small' docs/todo/2026-10-01.feature.a.md
+  grep -qxF 'line with $(touch x) and | pipe' docs/todo/2026-10-01.feature.a.md
+  [ "$(grep -c '^---$' docs/todo/2026-10-01.feature.a.md)" -eq 2 ]
+  ! grep -q '^# x$' docs/todo/2026-10-01.feature.a.md
+  [ ! -e x ]
+  grep -qF "[New 'title'](2026-10-01.feature.a.md)" docs/todo/index.md
+  run bash -c 'printf "no heading here\n" | bash "$0" edit docs/todo/2026-10-01.feature.a.md' "$H"
+  [ "$status" -ne 0 ]
+  grep -q '## Request' docs/todo/2026-10-01.feature.a.md
+}
+
+@test "skip records the reason and moves the item, with its sidecar, to skipped" {
+  bash "$H" init
+  item docs/todo 2026-10-01.feature.a.md A
+  item docs/todo/plan 2026-10-02.feature.b.md B
+  echo '{"rounds": []}' > docs/todo/2026-10-01.feature.a.json
+  run bash "$H" skip docs/todo/2026-10-01.feature.a.md not needed any more
+  [ "$status" -eq 0 ]
+  [ "$output" = "docs/todo/skipped/2026-10-01.feature.a.md" ]
+  [ "$(tail -3 docs/todo/skipped/2026-10-01.feature.a.md)" = $'## Skipped\n\nnot needed any more' ]
+  [ -f docs/todo/skipped/2026-10-01.feature.a.json ]
+  run bash -c 'printf "from\nstdin\n" | bash "$0" skip docs/todo/plan/2026-10-02.feature.b.md' "$H"
+  [ "$status" -eq 0 ]
+  grep -qx 'stdin' docs/todo/skipped/2026-10-02.feature.b.md
+  item docs/todo 2026-10-03.feature.c.md C
+  run bash "$H" skip docs/todo/2026-10-03.feature.c.md < /dev/null
+  [ "$status" -ne 0 ]
+  [ -f docs/todo/2026-10-03.feature.c.md ]
+}
+
+@test "ask stores a round in the sidecar, removes the round file and sets asking" {
+  command -v php >/dev/null 2>&1 || skip "php not installed"
+  bash "$H" init
+  f=docs/todo/2026-10-01.feature.a.md
+  item docs/todo 2026-10-01.feature.a.md A
+  run bash "$H" questions "$f"
+  [ "$output" = "no questions" ]
+  run bash "$H" questions "$f" open
+  [ "$status" -eq 1 ] && [ "$output" = 0 ]
+  [ ! -e docs/todo/2026-10-01.feature.a.json ]
+  round docs/todo/2026-10-01.feature.a.round.json
+  run bash "$H" ask "$f" docs/todo/2026-10-01.feature.a.round.json
+  [ "$status" -eq 0 ]
+  [[ "$output" == "3 questions stored in docs/todo/2026-10-01.feature.a.json"* ]]
+  [ ! -e docs/todo/2026-10-01.feature.a.round.json ]
+  grep -qx 'questions: 2026-10-01.feature.a.json' "$f"   # the item names its sidecar as soon as it exists
+  grep -qx 'asking: 3' "$f"
+  run php -r '$d = json_decode(file_get_contents($argv[1]), true); $r = $d["rounds"][0]; echo $d["item"], "|", $r["round"], "|", $r["skill"], "|", var_export($r["sent"], true), "|", implode(",", array_column($r["questions"], "id")), "|", $r["questions"][0]["options"][0]["label"], "|", var_export($r["questions"][2]["answer"], true);' docs/todo/2026-10-01.feature.a.json
+  [ "$output" = "2026-10-01.feature.a.md|1|plan|NULL|1.1,1.2,1.3|SQLite|NULL" ]   # the recommended option comes first
+  run bash "$H" questions "$f" open
+  [ "$status" -eq 0 ] && [ "$output" = 3 ]
+  run bash "$H" questions "$f"
+  [[ "$output" == *"Round 1 (plan, asked "*"): open, 0 of 3 answered"* ]]
+  [[ "$output" == *'[ ] SQLite (Recommended): one "file"'* ]]
+  # a second round while one is open is refused; the index tables and list do not see the json
+  round "$T/r2.json"
+  run bash "$H" ask "$f" "$T/r2.json"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"still open"* ]]
+  [ -f "$T/r2.json" ]
+  cp "$T/r2.json" docs/todo/2026-10-09.feature.left.round.json
+  bash "$H" reindex
+  run bash "$H" list
+  [[ "$output" != *".json"* ]]
+  [[ "$output" == *"| 1  | ✨ | 🟢 | [A](2026-10-01.feature.a.md) |"* ]]
+}
+
+@test "ask refuses malformed rounds and names the question" {
+  command -v php >/dev/null 2>&1 || skip "php not installed"
+  bash "$H" init
+  f=docs/todo/2026-10-01.feature.a.md
+  item docs/todo 2026-10-01.feature.a.md A
+  bad() { printf '%s' "$1" > "$T/bad.json"; run bash "$H" ask "$f" "$T/bad.json"; [ "$status" -ne 0 ]; [[ "$output" == *"$2"* ]]; }
+  bad 'not json' 'not valid JSON'
+  bad '{"skill": "plan", "questions": []}' 'at least one question'
+  bad '{"questions": [{"kind": "maybe", "question": "x", "options": []}]}' 'question 1: kind must be one, many or text'
+  bad '{"questions": [{"kind": "text", "question": "x", "options": [{"label": "a"}]}]}' 'a text question has no options'
+  bad '{"questions": [{"kind": "text", "question": "ok", "options": []}, {"kind": "one", "question": "x", "options": [{"label": "a"}]}]}' 'question 2: a one question needs at least two options'
+  bad '{"questions": [{"kind": "many", "question": "x", "options": [{"label": "a", "recommended": true}, {"label": "b", "recommended": true}]}]}' 'at most one option can be recommended'
+  bad '{"questions": [{"kind": "one", "question": " ", "options": [{"label": "a"}, {"label": ""}]}]}' 'question is empty'
+  run bash "$H" ask "$f" "$T/missing.json"
+  [ "$status" -ne 0 ]
+  [ ! -e docs/todo/2026-10-01.feature.a.json ]
+  ! grep -q '^asking' "$f"
+}
+
+@test "answer, send and the queries follow the rules of each kind" {
+  command -v php >/dev/null 2>&1 || skip "php not installed"
+  bash "$H" init
+  f=docs/todo/2026-10-01.feature.a.md
+  item docs/todo 2026-10-01.feature.a.md A
+  round "$T/r.json"; bash "$H" ask "$f" "$T/r.json"
+  ans() { bash "$H" answer "$f" "$@" < /dev/null; }
+  run ans 1.1 --pick 1 --pick 2;      [ "$status" -ne 0 ]; [[ "$output" == *"exactly one"* ]]
+  run ans 1.1;                        [ "$status" -ne 0 ]
+  run ans 1.1 --pick 9;               [ "$status" -ne 0 ]
+  run ans 1.3 --pick 1;               [ "$status" -ne 0 ]
+  run ans 9.9 --pick 1;               [ "$status" -ne 0 ]
+  run bash "$H" questions "$f" get 1.1
+  [ "$status" -eq 1 ]
+  run ans 1.1 --pick 2
+  [ "$status" -eq 0 ] && [ "$output" = "$f" ]
+  run bash "$H" questions "$f" get 1.1
+  [ "$status" -eq 0 ] && [ "$output" = "Redis" ]
+  run ans Q1.1 --pick 1                # re-answering replaces
+  run bash "$H" questions "$f" get 1.1
+  [ "$output" = "SQLite" ]
+  run bash "$H" questions "$f" open
+  [ "$status" -eq 0 ] && [ "$output" = 2 ]
+  run bash "$H" send "$f"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"2 questions are still open"* ]]
+  run bash -c 'printf "%s" "$2" | bash "$0" answer "$1" 1.2 --pick 1 --pick 2' "$H" "$f" $'- only "LTS" $(touch '"$T"$'/pwned)\nsecond línea'
+  [ "$status" -eq 0 ]
+  [ ! -e "$T/pwned" ]
+  run bash "$H" questions "$f" get 1.2
+  [ "$output" = $'macOS\nLinux\n- only "LTS" $(touch '"$T"'/pwned) second línea' ]
+  run ans 1.3 --decide
+  [ "$status" -eq 0 ]
+  run bash "$H" questions "$f" get 1.3
+  [ "$output" = "you decide" ]
+  grep -qx 'asking: 3' "$f"
+  run bash "$H" questions "$f" open
+  [ "$status" -eq 0 ] && [ "$output" = 0 ]   # complete but not sent: the round is still open
+  run bash "$H" send "$f"
+  [ "$status" -eq 0 ]
+  ! grep -q '^asking' "$f"
+  grep -qx 'questions: 2026-10-01.feature.a.json' "$f"   # the reference stays after the round is sent
+  run bash "$H" questions "$f" open
+  [ "$status" -eq 1 ]
+  run bash "$H" questions "$f"
+  [[ "$output" == *"): sent "* ]]
+  [[ "$output" == *"[x] SQLite (Recommended)"*"[ ] Redis"* ]]
+  [[ "$output" == *"answer: you decide"* ]]
+  run ans 1.1 --pick 2                 # a sent round is frozen
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"already sent"* ]]
+  run bash "$H" send "$f"
+  [ "$status" -ne 0 ]
+  # a later round is numbered 2 and leaves round 1 alone
+  round "$T/r.json"; bash "$H" ask "$f" "$T/r.json"
+  grep -qx 'asking: 3' "$f"
+  run bash "$H" questions "$f" get 2.1
+  [ "$status" -eq 1 ]
+  run bash "$H" questions "$f" get 1.1
+  [ "$output" = "SQLite" ]
+  run bash "$H" questions "$f" json
+  [[ "$output" == *'"id": "2.3"'* ]]
+}
+
+@test "the sidecar moves and renames with its item, tracked or not; done drops asking" {
+  command -v php >/dev/null 2>&1 || skip "php not installed"
+  bash "$H" init
+  item docs/todo 2026-10-01.feature.a.md A
+  item docs/todo 2026-10-02.feature.b.md B
+  item docs/todo 2026-10-03.feature.c.md C
+  git add docs/todo/2026-10-01.feature.a.md docs/todo/2026-10-02.feature.b.md && git commit -qm items
+  for n in 01.feature.a 02.feature.b 03.feature.c; do round "$T/r.json"; bash "$H" ask "docs/todo/2026-10-$n.md" "$T/r.json" >/dev/null; done
+  git add docs/todo/2026-10-02.feature.b.json && git commit -qm sidecar   # b: both tracked; a: only the item; c: neither
+  bash "$H" move-file docs/todo/2026-10-01.feature.a.md plan >/dev/null
+  bash "$H" move-file docs/todo/2026-10-02.feature.b.md busy >/dev/null
+  bash "$H" move-file docs/todo/2026-10-03.feature.c.md someday >/dev/null
+  [ -f docs/todo/plan/2026-10-01.feature.a.json ] && [ ! -e docs/todo/2026-10-01.feature.a.json ]
+  [ -f docs/todo/busy/2026-10-02.feature.b.json ] && [ ! -e docs/todo/2026-10-02.feature.b.json ]
+  [ -f docs/todo/someday/2026-10-03.feature.c.json ]
+  git status --porcelain | grep -q '^R.*2026-10-02.feature.b.json'
+  grep -qx 'asking: 3' docs/todo/busy/2026-10-02.feature.b.md
+  bash "$H" move-file docs/todo/busy/2026-10-02.feature.b.md done >/dev/null
+  [ -f docs/todo/done/2026-10-02.feature.b.json ]
+  ! grep -q '^asking' docs/todo/done/2026-10-02.feature.b.md
+  grep -qx 'questions: 2026-10-02.feature.b.json' docs/todo/done/2026-10-02.feature.b.md
+  # retype renames both and the sidecar's item field follows
+  printf -- '---\ntitle: Q\ntype: change\nsize: unknown\nstatus: planned\n---\n\n# Q\n' > docs/todo/2026-10-04.change.q.md
+  round "$T/r.json"; bash "$H" ask docs/todo/2026-10-04.change.q.md "$T/r.json" >/dev/null
+  run bash "$H" retype docs/todo/2026-10-04.change.q.md bug
+  [ "$output" = "docs/todo/2026-10-04.bug.q.md" ]
+  [ -f docs/todo/2026-10-04.bug.q.json ] && [ ! -e docs/todo/2026-10-04.change.q.json ]
+  grep -q '"item": "2026-10-04.bug.q.md"' docs/todo/2026-10-04.bug.q.json
+  grep -qx 'questions: 2026-10-04.bug.q.json' docs/todo/2026-10-04.bug.q.md
+  [ "$(grep -c '^questions:' docs/todo/2026-10-04.bug.q.md)" -eq 1 ]
+}
+
+@test "without php the question commands say so and everything else still works" {
+  bash "$H" init
+  item docs/todo 2026-10-01.feature.a.md A
+  mkdir -p "$T/nophp"
+  for c in bash git sed grep awk find sort head tail cat date basename dirname mkdir mv rm tr cut wc ln readlink printf env; do
+    p=$(command -v "$c" 2>/dev/null) && [ -x "$p" ] && ln -sf "$p" "$T/nophp/$c" || true
+  done
+  run env PATH="$T/nophp" bash "$H" reindex
+  [ "$status" -eq 0 ]
+  run env PATH="$T/nophp" bash "$H" list
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"[A](2026-10-01.feature.a.md)"* ]]
+  run env PATH="$T/nophp" bash "$H" ask docs/todo/2026-10-01.feature.a.md "$T/r.json"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"questions need PHP 8.1+"* ]]
+  run env PATH="$T/nophp" bash "$H" move-file docs/todo/2026-10-01.feature.a.md plan
+  [ "$status" -eq 0 ]
+}

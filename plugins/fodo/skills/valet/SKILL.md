@@ -11,7 +11,8 @@ Arguments: $ARGUMENTS
 Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/valet.sh" <args>` with the arguments passed through:
 
 - no arguments → link the dashboard as `fodo.<tld>` (idempotent; safe to run again)
-- `status` → whether the site is linked, where it points and which `claude` the `/agents` page uses
+- `status` → whether the site is linked, where it points, which `claude` it uses and whether the
+  PATH for the sessions it starts is stored (a `path: not stored` line: run `/fodo:valet` again)
 - `unlink` → remove the site
 
 Never run `valet` or `sudo` yourself: every `valet` command asks for a password, which a Claude
