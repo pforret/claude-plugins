@@ -658,6 +658,17 @@ pick_fixture() { # backlog 1, plan P1 (confidence 9), busy B1 (waiting), and a s
   [[ "$output" == *"no item 9"* ]]
 }
 
+@test "help and a bare call start with the plugin version" {
+  v=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$(dirname "$H")/../.claude-plugin/plugin.json")
+  [ -n "$v" ]
+  run bash "$H"
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = "fodo $v" ]
+  [[ "$output" == *"fodo.sh init"* ]]
+  run bash "$H" help
+  [ "${lines[0]}" = "fodo $v" ]
+}
+
 @test "help lists pick" {
   run bash "$H" help
   [[ "$output" == *"fodo.sh pick"* ]]

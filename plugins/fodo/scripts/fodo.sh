@@ -790,8 +790,15 @@ pick() { # pick a backlog, plan or busy item and hand it to Claude Code (/fodo:p
   echo "Run in Claude Code: $cmd"
 }
 
+version() { # the plugin version from .claude-plugin/plugin.json next to scripts/; empty when it cannot be read
+  sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$SELF_DIR/../.claude-plugin/plugin.json" 2>/dev/null | head -1
+}
+
 usage() {
-  sed -n '5,30p' "$0" | sed 's/^# \{0,1\}//'
+  local v; v=$(version)
+  echo "fodo${v:+ $v}"
+  echo
+  sed -n '5,30p' "$SELF" | sed 's/^# \{0,1\}//'
 }
 
 # ---------------------------------------------------------------- dispatch
