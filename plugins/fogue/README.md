@@ -41,7 +41,7 @@ order. The other files refer to design.md and brand.md values (`{design.colors.p
 | `/fogue:show [file]` | print all rules, or one file (`design`, `interactions`, `email`, `brand`, `exports`) |
 | `/fogue:fix <url\|route\|file>` | investigate one page (route → controller or component → views), list where it breaks the rules (hard-coded values instead of tokens, hand-styled components, behaviour, brand terms, email or export rules) and let you choose which changes to apply |
 | `/fogue:autofix <url\|route\|file>` | the same without questions: apply every safe change, list the ones that need a decision; also fine for unattended runs |
-| `/fogue:audit [file]` | lint design.md with Google's validator (`@google/design.md`; the first audit offers to install it) and review the other files for section order, broken references and leftover placeholders |
+| `/fogue:audit [file]` | lint design.md with Google's validator (`designmd`, from `@google/design.md`, when you have installed it) and review the other files for section order, broken references and leftover placeholders |
 
 One more skill, `rules`, has no command: Claude uses it on its own before UI, styling, copy, email
 or export work in a repo that has `docs/design/`, so the rules are followed without asking.

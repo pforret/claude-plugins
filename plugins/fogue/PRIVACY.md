@@ -26,11 +26,10 @@ to anyone else.
 
 ## The design.md validator
 
-`/fogue:audit` checks `design.md` with Google's open-source validator, the npm package
-`@google/design.md`. Fogue never installs it without asking. When you agree, it runs
-`npm install -g @google/design.md` (or `npx -p @google/design.md designmd`), which downloads the
-package from the npm registry; that download is between your computer and npm. The validator then
-runs locally on `docs/design/design.md`. Declining skips the lint; nothing else changes.
+`/fogue:audit` checks `design.md` with Google's open-source validator (`designmd`, from the
+package `@google/design.md`) only when you have installed it yourself. Fogue never installs or
+downloads it. The validator runs locally on `docs/design/design.md`; without it, the lint is
+skipped and the other checks still run.
 
 ## Contact
 

@@ -42,7 +42,7 @@ Arguments: $ARGUMENTS
    carry exact values. Write the answers into the right keys and sections; leave the rest as
    placeholders.
 4. **Check.** When `designmd` is on the PATH, run `designmd lint docs/design/design.md` and fix any
-   error you introduced. Do not offer to install it here (that is `/fogue:audit`).
+   error you introduced. Never install it.
 5. **Report** the files in `docs/design/`, what came from the code, what came from the answers, how
    many placeholders are left, and the next steps: `/fogue:add <rule>` to add rules,
    `/fogue:audit` to check them. Do not commit.

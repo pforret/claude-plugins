@@ -247,9 +247,10 @@ missing `colors.primary`, an orphaned token), **info** (counts, missing sections
 
 ## The validator
 
-Google's `@google/design.md` (npm, Node 18+, bin `designmd`; use `designmd`, not `design.md`,
-which breaks on Windows). Installed: `designmd lint docs/design/design.md`. Not installed:
-`npx -p @google/design.md designmd lint docs/design/design.md` (needs the network once). Output
+Google's `@google/design.md` (bin `designmd`; use `designmd`, not `design.md`, which breaks on
+Windows). Fogue uses it only when the user has installed it themselves (`command -v designmd`):
+`designmd lint docs/design/design.md`. Fogue never installs or downloads it and never runs it
+through npx or another package runner; when it is missing, the lint is skipped. Output
 is JSON: `findings[]` with `severity`, `path`, `message`, and `summary` with `errors`, `warnings`,
 `infos`; the exit code is 1 when there are errors. It reads only design.md; the other four files
 are reviewed by Claude against this file.
@@ -260,5 +261,5 @@ are reviewed by Claude against this file.
   "/fogue:init creates it" and stop (except init).
 - Never overwrite a file in `docs/design/` wholesale; edit the key or section that changes.
 - After editing design.md, lint it when the validator is installed (`command -v designmd`); never
-  install it outside `/fogue:audit`.
+  install it.
 - Never commit; say which files changed.
