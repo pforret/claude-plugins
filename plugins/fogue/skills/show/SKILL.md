@@ -10,7 +10,7 @@ Arguments (empty, or one file name without .md): $ARGUMENTS
 
 ## SHOW
 
-1. If `docs/design/` does not exist, say that `/fesign:init` creates it and stop.
+1. If `docs/design/` does not exist, say that `/fogue:init` creates it and stop.
 2. With an argument, print `docs/design/<argument>.md` verbatim (accept it with or without `.md`;
    an unknown name lists the five valid ones). Without an argument, print a short table first
    (file, number of sections, number of `<TODO: …>` and `# TODO` placeholders left), then each file

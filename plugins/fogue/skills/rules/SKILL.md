@@ -21,7 +21,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/conventions.md` for the file shapes and wh
      brand.md exactly.
    - Follow each file's Do's and Don'ts.
 4. When the task needs something the rules do not cover (a new component, a new colour), say so,
-   pick the closest existing token or pattern, and suggest `/fesign:add <rule>` to record the
+   pick the closest existing token or pattern, and suggest `/fogue:add <rule>` to record the
    choice. When the user asks for something that breaks a rule, point out the rule and do what the
    user decides.
 5. In the final message, name the rule files you followed in one line.

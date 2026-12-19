@@ -33,3 +33,4 @@
 | 29 | ✨ | 🔴 | [Run plan, start and done from the fodo.test dashboard](2026-12-05.feature.run-fodo-workflow-from-dashboard.md) |
 | 30 | 🐞 | 🟢 | [Quote decision titles in the frontmatter that fodo.sh decide writes](2026-12-14.bug.quote-decision-titles-in-frontmatter.md) |
 | 31 | ✨ | 🔴 | [New plugin for app design rules in docs/design/ (design.md, interactions.md, email.md, brand.md, exports.md)](2026-12-18.feature.app-design-plugin-docs-design.md) |
+| 32 | 🐞 | 🟡 | [Rename fesign to fogue for the Claude Plugin Directory (name too close to "design")](2026-12-19.bug.fix-fesign-plugin-directory-issues.md) |

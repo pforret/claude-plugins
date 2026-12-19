@@ -13,8 +13,8 @@
       "category": "productivity"
     },
     {
-      "name": "fesign",
-      "source": "./plugins/fesign",
+      "name": "fogue",
+      "source": "./plugins/fogue",
       "description": "App design rules in docs/design/ (design.md in Google's DESIGN.md format, interactions.md, email.md, brand.md, exports.md), so every session designs and redesigns in one consistent style.",
       "category": "design"
     }

@@ -1,9 +1,9 @@
-# fesign conventions (shared by every /fesign:* skill)
+# fogue conventions (shared by every /fogue:* skill)
 
-fesign keeps an app's design rules in the repo, so every session designs, redesigns and writes in
-one consistent style. The rules are plain markdown files; Claude reads and applies them, and `/fesign:fix` and
-`/fesign:autofix` bring existing pages in line with them. fesign has no scripts and no hooks. Only
-`/fesign:audit` runs an outside tool (Google's design.md linter).
+fogue keeps an app's design rules in the repo, so every session designs, redesigns and writes in
+one consistent style. The rules are plain markdown files; Claude reads and applies them, and `/fogue:fix` and
+`/fogue:autofix` bring existing pages in line with them. fogue has no scripts and no hooks. Only
+`/fogue:audit` runs an outside tool (Google's design.md linter).
 
 ## Layout
 
@@ -89,7 +89,7 @@ An exact value (a number, colour, path, format) goes in the frontmatter, under t
 uses or a new key next to it; the reason or the pattern goes in the section's prose. When a rule
 fits two files, put it where it is applied and refer to it from the other.
 
-## Extracting from code (/fesign:init)
+## Extracting from code (/fogue:init)
 
 Read-only: extraction never edits the app's own files, never reads `.env` or other secrets files,
 and never copies a key, password, token or connection string from a settings file into
@@ -172,7 +172,7 @@ Names and files for brand.md: the project name in package.json, composer.json, p
 the base layout; logo and favicon files in the static or public folders listed above. Same rules:
 only replace `<TODO: …>` values.
 
-## Fixing a page (/fesign:fix and /fesign:autofix)
+## Fixing a page (/fogue:fix and /fogue:autofix)
 
 Both commands take one target and bring it closer to the rules; `fix` asks which changes to make,
 `autofix` makes the safe ones without asking. The procedure is the same:
@@ -228,7 +228,7 @@ Both commands take one target and bring it closer to the rules; `fix` asks which
      dialog by hold-to-confirm), a change in a shared component or layout, a missing token, or
      anything that needs new copy or a new asset
    Leave out matters of taste no rule covers. When a rule is missing for something the page does,
-   say so as a note and suggest `/fesign:add`, never invent the rule.
+   say so as a note and suggest `/fogue:add`, never invent the rule.
 4. **Apply** the chosen findings (fix: what the user picked; autofix: every safe one). Change only
    the files of the target, keep the app's own conventions (its CSS variables, Tailwind classes,
    component library), and never edit `docs/design/`. Afterwards run the project's own quick
@@ -257,8 +257,8 @@ are reviewed by Claude against this file.
 ## Rules for every skill
 
 - Run from the repo root (`git rev-parse --show-toplevel`). If `docs/design/` is missing, say
-  "/fesign:init creates it" and stop (except init).
+  "/fogue:init creates it" and stop (except init).
 - Never overwrite a file in `docs/design/` wholesale; edit the key or section that changes.
 - After editing design.md, lint it when the validator is installed (`command -v designmd`); never
-  install it outside `/fesign:audit`.
+  install it outside `/fogue:audit`.
 - Never commit; say which files changed.

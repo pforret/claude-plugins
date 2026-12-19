@@ -21,9 +21,10 @@ One line each, newest last. Start a line with `path/to/file:` and the session-st
 - 2026-12-09 plugins/fodo/scripts/agent.sh: under acceptEdits the allowlist only matches a helper call that is the whole command (no heredoc, pipe, && or ;); headless rules must say 'as a single command' and hand data over in a file
 - 2026-12-09 plugins/fodo/scripts/valet.sh: after ~/.claude/todo/dashboard is re-pointed, PHP under Valet keeps serving the previous plugin version for about 100 seconds; wait before judging a change on fodo.test
 - 2026-12-13 plugins/fodo/scripts/agent.sh: dashboard plan runs default to auto, not acceptEdits: under acceptEdits a headless plan cannot run node, npm or tests (refused, no prompt), so it plans blind; add stays acceptEdits.
-- 2026-12-19 plugins/fesign/skills/audit/SKILL.md: call Google's validator as designmd (npx -p @google/design.md designmd lint <file>); the design.md bin name breaks on Windows
-- 2026-12-19 plugins/fesign/reference/design.md: the official linter warns about every colour token no component references (orphaned tokens); keep a component per colour so the template stays warning-free
-- 2026-12-19 plugins/fesign/: a headless claude -p --plugin-dir session cannot read the plugin's reference files without --allowedTools 'Read(/<plugin>/**)', even in auto mode (agent.sh already passes it for fodo)
-- 2026-12-19 plugins/fesign/skills/audit/SKILL.md: in a headless auto-mode session npx (network install) is refused, so the lint is skipped unless designmd is installed globally
+- 2026-12-19 plugins/fogue/skills/audit/SKILL.md: call Google's validator as designmd (npx -p @google/design.md designmd lint <file>); the design.md bin name breaks on Windows
+- 2026-12-19 plugins/fogue/reference/design.md: the official linter warns about every colour token no component references (orphaned tokens); keep a component per colour so the template stays warning-free
+- 2026-12-19 plugins/fogue/: a headless claude -p --plugin-dir session cannot read the plugin's reference files without --allowedTools 'Read(/<plugin>/**)', even in auto mode (agent.sh already passes it for fodo)
+- 2026-12-19 plugins/fogue/skills/audit/SKILL.md: in a headless auto-mode session npx (network install) is refused, so the lint is skipped unless designmd is installed globally
 - 2026-12-19 mkdocs.yml: mkdocs build neither fails nor warns on invalid frontmatter (an unquoted ': ' title still builds); check frontmatter with a YAML parser, not with the docs build
 - 2026-12-19 plugins/fodo/scripts/fodo.sh: skills run the installed copy from the plugin cache, so fixes in the working copy apply only after a release; run plugins/fodo/scripts/fodo.sh directly when the fix matters now
+- 2026-12-19 .claude-plugin/marketplace.json: the plugin directory refuses a plugin name within one or two characters of an existing directory plugin (fesign vs Anthropic's design); check new names first

@@ -11,7 +11,7 @@ Arguments (empty = all five files, or one file name): $ARGUMENTS
 
 ## AUDIT
 
-1. If `docs/design/` does not exist, say that `/fesign:init` creates it and stop.
+1. If `docs/design/` does not exist, say that `/fogue:init` creates it and stop.
 2. **Find the validator** (only when design.md is audited). Run `command -v designmd`.
    - Found: use `designmd`.
    - Not found: check Node with `node --version` (18 or newer needed).

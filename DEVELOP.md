@@ -46,15 +46,15 @@ Release with `bin/release.sh [patch|minor|major]`: it keeps `VERSION.md` and eve
 version equal, runs the checks, tags and pushes. Details and directory-submission steps:
 [docs/publishing.md](docs/publishing.md).
 
-## Work on fesign
+## Work on fogue
 
 ```bash
-claude --plugin-dir plugins/fesign        # load the working copy (skills and templates only: no scripts, no hooks)
-claude plugin validate --strict plugins/fesign
-npx -p @google/design.md designmd lint plugins/fesign/reference/design.md   # the design.md template: 0 errors, 0 warnings
+claude --plugin-dir plugins/fogue        # load the working copy (skills and templates only: no scripts, no hooks)
+claude plugin validate --strict plugins/fogue
+npx -p @google/design.md designmd lint plugins/fogue/reference/design.md   # the design.md template: 0 errors, 0 warnings
 ```
 
-Fesign has no code of its own to test: the skills are prompts and the templates are markdown. Keep
+Fogue has no code of its own to test: the skills are prompts and the templates are markdown. Keep
 `reference/design.md` clean under Google's linter, and keep the section lists in
 `reference/conventions.md` in step with the templates. Try the skills in a scratch repo with a
 `tailwind.config.js` and some CSS variables (for init's extraction).
@@ -77,7 +77,7 @@ Fesign has no code of its own to test: the skills are prompts and the templates 
 ```text
 .claude-plugin/marketplace.json   marketplace "pforret-claude": one entry per plugin
 plugins/fodo/                     the fodo plugin (manifest, skills, scripts, reference, dashboard)
-plugins/fesign/                   the fesign plugin (manifest, skills, reference templates; no scripts)
+plugins/fogue/                   the fogue plugin (manifest, skills, reference templates; no scripts)
 bin/release.sh                    bump VERSION.md + plugin.json, check, tag, push
 bin/sandbox.sh                    try the dashboard's buttons with real sessions, away from your own setup
 tests/                            bats tests

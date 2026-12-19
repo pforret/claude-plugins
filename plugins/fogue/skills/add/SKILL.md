@@ -10,7 +10,7 @@ Arguments (the rule, in the user's words): $ARGUMENTS
 
 ## ADD
 
-1. If `docs/design/` does not exist, say that `/fesign:init` creates it and stop. If the arguments
+1. If `docs/design/` does not exist, say that `/fogue:init` creates it and stop. If the arguments
    are empty, ask for the rule in one line and stop.
 2. **Place it.** Pick the file and section from the table in the conventions. Split a rule that
    holds both an exact value and a pattern: the value goes into the frontmatter (an existing key,

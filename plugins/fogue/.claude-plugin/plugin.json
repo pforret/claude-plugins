@@ -1,6 +1,6 @@
 {
-  "name": "fesign",
-  "displayName": "Fesign – App Design Rules",
+  "name": "fogue",
+  "displayName": "Fogue – App Design Rules",
   "version": "0.2.1",
   "description": "Keep an app's design rules in docs/design/ so every Claude session designs and redesigns in one consistent style: design.md (colours, type, spacing, components, in Google's DESIGN.md format), interactions.md (toggles, hold-to-confirm, skeletons), email.md, brand.md (names, logos, terminology) and exports.md (PDF, CSV, Excel, images, SVG). Init extracts the values already in your code, fix and autofix bring a page in line with the rules, and audit lints design.md with Google's validator.",
   "author": {
@@ -9,10 +9,10 @@
   },
   "homepage": "https://github.com/pforret/claude-plugins",
   "repository": "https://github.com/pforret/claude-plugins",
-  "documentationUrl": "https://github.com/pforret/claude-plugins/blob/main/plugins/fesign/README.md",
+  "documentationUrl": "https://github.com/pforret/claude-plugins/blob/main/plugins/fogue/README.md",
   "supportUrl": "https://github.com/pforret/claude-plugins/issues",
-  "privacyPolicyUrl": "https://github.com/pforret/claude-plugins/blob/main/plugins/fesign/PRIVACY.md",
-  "termsOfServiceUrl": "https://github.com/pforret/claude-plugins/blob/main/plugins/fesign/LICENSE",
+  "privacyPolicyUrl": "https://github.com/pforret/claude-plugins/blob/main/plugins/fogue/PRIVACY.md",
+  "termsOfServiceUrl": "https://github.com/pforret/claude-plugins/blob/main/plugins/fogue/LICENSE",
   "icon": "./.claude-plugin/icon.png",
   "license": "MIT",
   "keywords": ["design", "design-system", "design-md", "design-tokens", "ui", "ux", "branding", "email", "pdf", "exports", "tailwind", "markdown"]

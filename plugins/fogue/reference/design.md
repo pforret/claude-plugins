@@ -3,7 +3,7 @@ version: alpha
 name: "<TODO: product name> design system"
 description: "Visual rules for <TODO: product name>: colours, type, layout, shapes, motion and components."
 # Every value below is a neutral starter. Replace each one marked TODO with your own (or let
-# /fesign:init extract them from the code). Keep values literal: hex colours, px/em/rem, ms.
+# /fogue:init extract them from the code). Keep values literal: hex colours, px/em/rem, ms.
 colors:
   primary: "#1F4E79"        # TODO: replace; main brand colour, used for the primary action
   on-primary: "#FFFFFF"     # TODO: replace; text and icons on primary

@@ -1,6 +1,6 @@
 ---
 name: init
-description: '[once per repo] Set up design rules for this app in docs/design/ (design.md, interactions.md, email.md, brand.md, exports.md) from templates, offer to extract the colours, fonts, radii, spacing, layout, navigation and brand names already in the code (Tailwind, CSS/Sass variables, theme files, design tokens, and the base layouts and stylesheets of JS, Python, Java, Ruby and PHP frameworks such as Next.js, Remix, Express, Flask, Django, FastAPI, Spring, Vaadin, Rails, Sinatra, Laravel), then ask about what is still missing. Use when asked to "init fesign", "set up design rules", "create a design.md" or "document our design system".'
+description: '[once per repo] Set up design rules for this app in docs/design/ (design.md, interactions.md, email.md, brand.md, exports.md) from templates, offer to extract the colours, fonts, radii, spacing, layout, navigation and brand names already in the code (Tailwind, CSS/Sass variables, theme files, design tokens, and the base layouts and stylesheets of JS, Python, Java, Ruby and PHP frameworks such as Next.js, Remix, Express, Flask, Django, FastAPI, Spring, Vaadin, Rails, Sinatra, Laravel), then ask about what is still missing. Use when asked to "init fogue", "set up design rules", "create a design.md" or "document our design system".'
 argument-hint: "[--no-extract]"
 ---
 
@@ -42,7 +42,7 @@ Arguments: $ARGUMENTS
    carry exact values. Write the answers into the right keys and sections; leave the rest as
    placeholders.
 4. **Check.** When `designmd` is on the PATH, run `designmd lint docs/design/design.md` and fix any
-   error you introduced. Do not offer to install it here (that is `/fesign:audit`).
+   error you introduced. Do not offer to install it here (that is `/fogue:audit`).
 5. **Report** the files in `docs/design/`, what came from the code, what came from the answers, how
-   many placeholders are left, and the next steps: `/fesign:add <rule>` to add rules,
-   `/fesign:audit` to check them. Do not commit.
+   many placeholders are left, and the next steps: `/fogue:add <rule>` to add rules,
+   `/fogue:audit` to check them. Do not commit.
