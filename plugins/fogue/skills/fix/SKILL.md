@@ -4,9 +4,9 @@ description: '[this repo] Investigate one page, route, controller or component (
 argument-hint: "<url | route path | file>"
 ---
 
-Read `${CLAUDE_PLUGIN_ROOT}/reference/conventions.md` first, especially "Fixing a page".
+Read `reference/conventions.md` of this plugin (two folders up from this skill's folder) first, especially "Fixing a page".
 
-Arguments (the target): $ARGUMENTS
+The arguments are the target.
 
 ## FIX
 

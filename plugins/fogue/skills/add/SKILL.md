@@ -4,9 +4,9 @@ description: '[this repo] File a design rule into the right docs/design/ file an
 argument-hint: "<the rule>"
 ---
 
-Read `${CLAUDE_PLUGIN_ROOT}/reference/conventions.md` first: file shapes and "Which file a rule belongs in".
+Read `reference/conventions.md` of this plugin (two folders up from this skill's folder) first: file shapes and "Which file a rule belongs in".
 
-Arguments (the rule, in the user's words): $ARGUMENTS
+The arguments are the rule, in the user's words.
 
 ## ADD
 
@@ -20,7 +20,7 @@ Arguments (the rule, in the user's words): $ARGUMENTS
    an existing one, show both and ask once with AskUserQuestion: "Replace the old rule
    (Recommended)", "Keep both, with the new one as an exception" or "Cancel".
 4. **Edit** only that key and section, in the style of the file (short sentences, one rule per
-   bullet or sentence). A design.md value must stay a valid token (see the conventions); when
-   `designmd` is on the PATH, lint `docs/design/design.md` afterwards and fix any error.
+   bullet or sentence). A design.md value must stay a valid token (see the conventions); check the edited part of
+   design.md as audit does and fix any error.
 5. **Report** in one line where it went (`docs/design/<file>`, section, key) and quote the new text.
    Do not commit.

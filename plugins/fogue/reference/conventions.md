@@ -2,12 +2,12 @@
 
 fogue keeps an app's design rules in the repo, so every session designs, redesigns and writes in
 one consistent style. The rules are plain markdown files; Claude reads and applies them, and `/fogue:fix` and
-`/fogue:autofix` bring existing pages in line with them. fogue has no scripts and no hooks. Only
-`/fogue:audit` runs an outside tool (Google's design.md linter).
+`/fogue:autofix` bring existing pages in line with them. fogue has no scripts and no hooks and
+uses no outside tools.
 
 ## Layout
 
-All rules live in the current repo under `docs/design/` (run from the git toplevel):
+All rules live in the current repo under `docs/design/` (at the top of the repo):
 
 ```
 docs/design/
@@ -20,7 +20,7 @@ docs/design/
 ```
 
 There is no root `DESIGN.md`: tools that look for one must be given `docs/design/design.md`.
-The templates are in `${CLAUDE_PLUGIN_ROOT}/reference/<file>` (same names).
+The templates are the files of the same names in this plugin's `reference/` folder, next to this file.
 
 ## Shape of every file
 
@@ -59,11 +59,11 @@ Top-level keys: `version` ("alpha"), `name`, `description`, `omitted`, `colors`,
   `height`, `width`; values are literals or references such as `"{colors.primary}"`; a state is its
   own entry (`button-primary-hover`)
 
-Never put a placeholder in a token value: an invalid value is a lint finding. Starter values carry a
+Never put a placeholder in a token value: an invalid value is an audit finding. Starter values carry a
 `# TODO: replace` YAML comment; prose placeholders are `<TODO: …>`.
 
 Prose may link to the sibling files as an inline code span `` `@brand.md` `` or with a heading
-fragment `` `@brand.md#terminology` ``. These resolve from `docs/design/` and the linter checks them.
+fragment `` `@brand.md#terminology` ``. These resolve from `docs/design/` and audit checks them.
 
 ### References between files
 
@@ -91,13 +91,12 @@ fits two files, put it where it is applied and refer to it from the other.
 
 ## Extracting from code (/fogue:init)
 
-Read-only: extraction never edits the app's own files, never reads `.env` or other secrets files,
-and never copies a key, password, token or connection string from a settings file into
-`docs/design/` (only the folder paths and names it needs). First find out what the project is (the
+Read-only: extraction never edits the app's own files, never reads files that hold secrets,
+and never copies a secret value into `docs/design/` (only the folder paths and names it needs). First find out what the project is (the
 manifest files below), then read the places that framework keeps its look and its layout. Skip
 dependencies and build output: `node_modules/`, `vendor/`, `.venv/`, `venv/`, `__pycache__/`,
 `target/`, `build/`, `dist/`, `.next/`, `.output/`, `public/build/`, `app/assets/builds/`,
-`staticfiles/` (Django `collectstatic`), and minified files.
+`staticfiles/`, and minified files.
 
 ### Value sources, in this order of trust
 
@@ -106,7 +105,7 @@ dependencies and build output: `node_modules/`, `vendor/`, `.venv/`, `venv/`, `_
 3. Framework theme config: MUI `createTheme`, Chakra `extendTheme`, Vuetify, Mantine, shadcn
    (`components.json` + its CSS), Flux, Vaadin Lumo properties, Bootstrap or Bulma Sass variables
 4. CSS custom properties in `:root` / `[data-theme]` / `.dark` blocks; Sass/Less variables
-   (`$primary`, `@primary`) in `_variables.scss`, `custom.scss`, `theme.less` and the like
+   (`primary` and the like) in `_variables.scss`, `custom.scss`, `theme.less` and the like
 5. Fonts: `@font-face`, Google Fonts or Bunny Fonts links in the base layout, `next/font`,
    `@fontsource` imports
 6. Plain stylesheets: the colours, fonts and radii that the base layout's own CSS uses most
@@ -115,18 +114,18 @@ dependencies and build output: `node_modules/`, `vendor/`, `.venv/`, `venv/`, `_
 
 | Stack (detect by) | Base layout (structure, navigation, container, `<title>`, font links) | Styles and theme |
 |---|---|---|
-| Next.js (`next` in package.json) | `app/layout.{tsx,jsx}` (App Router) or `pages/_app.*` + `pages/_document.*` | `app/globals.css`, `styles/`, `next/font` calls in the layout, `components/ui/` (shadcn) |
+| Next.js (`next` dependency) | `app/layout.{tsx,jsx}` (App Router) or `pages/_app.*` + `pages/_document.*` | `app/globals.css`, `styles/`, `next/font` calls in the layout, `components/ui/` (shadcn) |
 | Remix / React Router 7 (`@remix-run/*`, `@react-router/*`) | `app/root.{tsx,jsx}` (`Layout`, `links()`) | `app/tailwind.css`, `app/app.css`, `app/styles/` |
 | Express (`express`) | the view engine set in `app.js`/`server.js`: `views/layout.{ejs,pug,hbs}`, `views/layouts/main.handlebars`, `views/partials/` | the `express.static` folder: `public/css/`, `public/stylesheets/` |
 | Nuxt, SvelteKit, Vite SPA | `app.vue` + `layouts/default.vue`; `src/app.html` + `src/routes/+layout.svelte`; `index.html` + `src/App.*` | `assets/css/`, `src/app.css`, `src/styles/`, `nuxt.config`/`vite.config` css entries |
-| Flask (`flask` in requirements/pyproject) | `templates/base.html` or `layout.html` (Jinja `{% block %}`), or the app's `template_folder` | `static/css/`, the app's `static_folder`; Flask-Bootstrap or Flask-Tailwind config |
-| Django (`manage.py`, `django`) | `TEMPLATES[...]['DIRS']` in settings, `templates/base.html`, `<app>/templates/<app>/base.html` | `STATICFILES_DIRS`, `<app>/static/<app>/css/`; django-tailwind's theme app (`theme/static_src/tailwind.config.js`); `CRISPY_TEMPLATE_PACK` (bootstrap5, tailwind) for the form style |
+| Flask (`flask` dependency) | `templates/base.html` or `layout.html` (Jinja `{% block %}`), or the app's `template_folder` | `static/css/`, the app's `static_folder`; Flask-Bootstrap or Flask-Tailwind config |
+| Django (`django` dependency) | `TEMPLATES[...]['DIRS']` in settings, `templates/base.html`, `<app>/templates/<app>/base.html` | `STATICFILES_DIRS`, `<app>/static/<app>/css/`; django-tailwind's theme app (`theme/static_src/tailwind.config.js`); `CRISPY_TEMPLATE_PACK` (bootstrap5, tailwind) for the form style |
 | FastAPI (`fastapi`) | the `Jinja2Templates(directory=…)` folder, usually `templates/base.html`; if the UI is a separate SPA (`frontend/`, `web/`, `client/`), use that project's row | the folder of `app.mount("/static", StaticFiles(directory=…))` |
-| Spring Boot (`pom.xml`/`build.gradle` with spring-boot) | `src/main/resources/templates/`: the Thymeleaf layout (`layout:decorate`, `th:fragment` header/nav/footer), or Mustache/FreeMarker layouts | `src/main/resources/static/css/`; webjars (Bootstrap version) in pom.xml or build.gradle; `spring.thymeleaf.*` in `application.properties`/`.yml` |
-| Vaadin (`vaadin` dependency) | `MainLayout.java` (`AppLayout`, drawer or navbar, `SideNav`), the `AppShellConfigurator` class with `@Theme` | `frontend/themes/<theme>/styles.css` and `theme.json`; Lumo properties: `--lumo-primary-color`, `--lumo-font-family`, `--lumo-border-radius-m`, `--lumo-space-m`, `--lumo-font-size-m` |
-| Rails (`Gemfile` with rails) | `app/views/layouts/application.html.{erb,haml,slim}`, partials in `app/views/layouts/` and `app/views/shared/`, ViewComponents in `app/components/` | `app/assets/stylesheets/` (application.css/.scss, variables), `app/assets/tailwind/application.css` (tailwindcss-rails 4) or `config/tailwind.config.js`; cssbundling sources in `app/assets/stylesheets/` (not `builds/`) |
-| Sinatra (`sinatra` in Gemfile) | `views/layout.{erb,haml,slim}` (or the `:views` setting) | `public/css/` (or the `:public_folder` setting) |
-| Laravel (`artisan`) | `resources/views/layouts/` and `resources/views/components/layouts/` (Blade, Livewire) | `resources/css/app.css`, `tailwind.config.js` or its `@theme`; Flux in composer.json |
+| Spring Boot (spring-boot dependency) | `src/main/resources/templates/`: the Thymeleaf layout (`layout:decorate`, `th:fragment` header/nav/footer), or Mustache/FreeMarker layouts | `src/main/resources/static/css/`; webjars (Bootstrap version) among the dependencies; `spring.thymeleaf.*` in `application.properties`/`.yml` |
+| Vaadin (`vaadin` dependency) | `MainLayout.java` (`AppLayout`, drawer or navbar, `SideNav`), the `AppShellConfigurator` class with `@Theme` | `frontend/themes/<theme>/styles.css` and `theme.json`; Lumo custom properties (lumo-primary-color, lumo-font-family, lumo-border-radius-m, lumo-space-m, lumo-font-size-m) |
+| Rails (`rails` dependency) | `app/views/layouts/application.html.{erb,haml,slim}`, partials in `app/views/layouts/` and `app/views/shared/`, ViewComponents in `app/components/` | `app/assets/stylesheets/` (application.css/.scss, variables), `app/assets/tailwind/application.css` (tailwindcss-rails 4) or `config/tailwind.config.js`; cssbundling sources in `app/assets/stylesheets/` (not `builds/`) |
+| Sinatra (`sinatra` dependency) | `views/layout.{erb,haml,slim}` (or the `:views` setting) | `public/css/` (or the `:public_folder` setting) |
+| Laravel (`laravel/framework` dependency) | `resources/views/layouts/` and `resources/views/components/layouts/` (Blade, Livewire) | `resources/css/app.css`, `tailwind.config.js` or its `@theme`; Flux among the dependencies |
 
 Other stacks: find the template or view folder and the static or asset folder from the framework's
 config, then read them the same way.
@@ -137,12 +136,13 @@ config, then read them the same way.
   hyphens; `500`-style scales become a group, e.g. `colors.brand.500`); font family, size, weight,
   line height → `typography` levels; border radius → `rounded`; spacing scale, container max width,
   gutter → `spacing`; transition duration and easing → `motion`; dark variants → `colors.dark`.
-  Bootstrap/Sass: `$primary`… → `colors`, `$font-family-base` and `$font-size-base` → `body-md`,
-  `$border-radius*` → `rounded`, `$spacer` → `spacing`. Lumo: `--lumo-primary-color` →
-  `colors.primary`, `--lumo-border-radius-{s,m,l}` → `rounded.{sm,md,lg}`, `--lumo-space-*` → `spacing`.
+  Bootstrap/Sass: the primary and theme colours → `colors`, font-family-base and font-size-base →
+  `body-md`, the border-radius variables → `rounded`, spacer → `spacing`. Lumo: lumo-primary-color →
+  `colors.primary`, lumo-border-radius-s, -m and -l → `rounded.{sm,md,lg}`, the lumo-space
+  properties → `spacing`.
 - **Layout** (design.md `## Layout` prose, and `spacing` where it is a value): the container and
   its max width, the grid (columns, gutters), the breakpoints (`sm`/`md`/`lg`/`xl` from Tailwind,
-  `$grid-breakpoints` from Bootstrap, media queries in the base CSS), sidebar or top bar, sticky
+  Bootstrap's grid breakpoints, media queries in the base CSS), sidebar or top bar, sticky
   header, footer. Breakpoint values go in prose (the spec has no breakpoint token); responsive
   spacing may use `spacing.sm`/`spacing.lg` groups.
 - **Navigation and behaviour** (interactions.md `## Navigation`, and `## Feedback & States` when the
@@ -154,22 +154,20 @@ config, then read them the same way.
 
 ### Rules for every value
 
-Only literal values are written. A value that is a `var(--x)`, a `theme()` call, a Sass function
-(`darken($primary, 10%)`), a function or anything the linter would reject is resolved to its
+Only literal values are written. A value that is a CSS `var()`, a `theme()` call, a Sass function
+(`darken()`), another function or anything else that is not a literal value is resolved to its
 literal when the source makes that certain (a Sass colour function with literal inputs, such as
 `darken(#0F766E, 8%)` or `mix()`, may be computed: write the result with the comment
 `# computed from <path>: <raw value>`); otherwise the starter value stays and gets a comment
 `# TODO: from <path>: <raw value>`. Every extracted value gets a comment `# from <path>`. A value
 counts as **unset** while it is still equal to the starter value in
-`${CLAUDE_PLUGIN_ROOT}/reference/design.md` (with or without a `# TODO` comment) or is a
+this plugin's template `reference/design.md` (with or without a `# TODO` comment) or is a
 `<TODO: …>`; extraction replaces unset values only. A value that differs from the template was set
 by someone and is never replaced. Prose sections are only filled where they still hold a
 `<TODO: …>`; the `<TODO: …>` sentence is replaced, the rest of the section is kept.
 
-Names and files for brand.md: the project name in package.json, composer.json, pyproject.toml,
-`setup.cfg`, pom.xml (`<name>`) or build.gradle (`rootProject.name`), the Rails module name in
-`config/application.rb`, `APP_NAME` in `.env.example`, `spring.application.name`, the `<title>` of
-the base layout; logo and favicon files in the static or public folders listed above. Same rules:
+Names and files for brand.md: the project name in the project manifest, the Rails module name in
+`config/application.rb`, `spring.application.name`, the `<title>` of the base layout; logo and favicon files in the static or public folders listed above. Same rules:
 only replace `<TODO: …>` values.
 
 ## Fixing a page (/fogue:fix and /fogue:autofix)
@@ -179,33 +177,30 @@ Both commands take one target and bring it closer to the rules; `fix` asks which
 
 1. **Find the code behind the target.** The target is a URL (`https://app.test/settings`), a route
    path (`/settings`), a route name, or a file. Strip scheme, host and query to get the path, then
-   find what serves it with the framework's own tools where they exist, else by reading the route
-   files:
-   - Laravel: `php artisan route:list --path=<path> --json` (controller, Livewire or Volt
+   find what serves it by reading the route files:
+   - Laravel: `routes/web.php` and the route files it loads (controller, Livewire or Volt
      component), then the Blade views, components and layout it renders
    - Next.js / Nuxt / SvelteKit: the file under `app/`, `pages/`, `src/routes/` that matches the
      path, its layouts and the components it imports
-   - Remix / React Router 7: the module in `app/routes/` (flat-file naming, `_index`, `$param`) or
+   - Remix / React Router 7: the module in `app/routes/` (flat-file naming, `_index`, dynamic segments) or
      the entry in `app/routes.ts`, plus `app/root.tsx`
    - Express / Sinatra: the `app.get`/`router.get` (Express) or `get '/path' do` (Sinatra) handler,
      then the view it renders (`res.render`, `erb :name`) and its layout
-   - Flask: `flask routes`, or the `@app.route`/`@bp.route` decorator; the `render_template` target
-   - Django: `python manage.py show_urls` when django-extensions is installed, else `urls.py`
+   - Flask: the `@app.route`/`@bp.route` decorator; the `render_template` target
+   - Django: `urls.py`
      (`path()`/`re_path()`, following `include()`), the view, its template and the templates it extends
    - FastAPI: the `@app.get`/`@router.get` decorator; its `TemplateResponse` template, or the SPA
      route in the separate frontend
    - Spring: the `@GetMapping`/`@RequestMapping` method, the view name it returns, and the
      Thymeleaf template, its layout and fragments
    - Vaadin: the `@Route("path")` view class, its `layout = MainLayout.class`, and the components it adds
-   - Rails: `bin/rails routes -g <path>`, controller action, views and partials, ViewComponents
+   - Rails: `config/routes.rb`, controller action, views and partials, ViewComponents
    - Vue or React router: the route table, then the component
-   - Other: grep the route definitions for the path
+   - Other: search the route definitions for the path
 
    Follow the page's own components and stylesheets one level deep (shared layout and design-system
-   components are reported, not changed, unless the target is that component itself). When the
-   target is a URL on this machine (`.test`, `localhost`, `127.0.0.1`) the rendered HTML may be
-   fetched with `curl -s` to see the classes and text as the user sees them; never fetch remote
-   sites, and never submit forms.
+   components are reported, not changed, unless the target is that component itself). Work from
+   the source files only: do not open or load the page itself.
 2. **Compare with the rules.** Read the rule files the page touches (as the `rules` skill does) and
    list every deviation, each tied to one rule:
    - **tokens:** hard-coded colours, font families, sizes, weights, radii, spacing, shadows or
@@ -240,26 +235,28 @@ Both commands take one target and bring it closer to the rules; `fix` asks which
 ## How audit reports
 
 One line per finding, grouped by file: `<file>:<line> <severity> <rule>: <message>` (line when
-known). Severities follow the official linter: **error** (a broken reference, a duplicate section,
+known). Severities: **error** (a broken reference, a duplicate section,
 a duplicate top-level key), **warning** (sections out of order, an unknown or invalid value, a
 missing `colors.primary`, an orphaned token), **info** (counts, missing sections, `<TODO: …>` and
 `# TODO` left). End with a summary line: `N errors, N warnings, N infos`.
 
-## The validator
+## What audit checks
 
-Google's `@google/design.md` (bin `designmd`; use `designmd`, not `design.md`, which breaks on
-Windows). Fogue uses it only when the user has installed it themselves (`command -v designmd`):
-`designmd lint docs/design/design.md`. Fogue never installs or downloads it and never runs it
-through npx or another package runner; when it is missing, the lint is skipped. Output
-is JSON: `findings[]` with `severity`, `path`, `message`, and `summary` with `errors`, `warnings`,
-`infos`; the exit code is 1 when there are errors. It reads only design.md; the other four files
-are reviewed by Claude against this file.
+design.md follows Google's DESIGN.md format (spec "alpha"). Claude checks it by reading it:
+
+- **error:** frontmatter that is not valid YAML; a duplicate top-level key; a duplicate `##`
+  section; a token reference (`{colors.primary}`) that points at no token
+- **warning:** `##` sections out of the fixed order; a colour that is not a hex value; a size,
+  radius or spacing value without a unit; a missing `colors.primary`; a token nothing refers to
+  where the format expects one (an orphaned component token)
+- **info:** token counts per group, missing sections, `<TODO: …>` and `# TODO` left
+
+The other four files are reviewed against this file in the same way.
 
 ## Rules for every skill
 
-- Run from the repo root (`git rev-parse --show-toplevel`). If `docs/design/` is missing, say
+- Work from the top of the repo. If `docs/design/` is missing, say
   "/fogue:init creates it" and stop (except init).
 - Never overwrite a file in `docs/design/` wholesale; edit the key or section that changes.
-- After editing design.md, lint it when the validator is installed (`command -v designmd`); never
-  install it.
+- After editing design.md, check the edited part as audit does.
 - Never commit; say which files changed.

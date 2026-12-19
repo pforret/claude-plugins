@@ -1,24 +1,24 @@
 ---
 name: init
 description: '[once per repo] Set up design rules for this app in docs/design/ (design.md, interactions.md, email.md, brand.md, exports.md) from templates, offer to extract the colours, fonts, radii, spacing, layout, navigation and brand names already in the code (Tailwind, CSS/Sass variables, theme files, design tokens, and the base layouts and stylesheets of JS, Python, Java, Ruby and PHP frameworks such as Next.js, Remix, Express, Flask, Django, FastAPI, Spring, Vaadin, Rails, Sinatra, Laravel), then ask about what is still missing. Use when asked to "init fogue", "set up design rules", "create a design.md" or "document our design system".'
-argument-hint: "[--no-extract]"
+argument-hint: "[no-extract]"
 ---
 
-Read `${CLAUDE_PLUGIN_ROOT}/reference/conventions.md` first: layout, file shapes, extraction rules.
+Read `reference/conventions.md` of this plugin (two folders up from this skill's folder) first: layout, file shapes, extraction rules.
 
-Arguments: $ARGUMENTS
+The arguments are empty or `no-extract`.
 
 ## INIT
 
 1. **Copy the templates.** From the repo root, create `docs/design/` if needed. For each of
    `design.md`, `interactions.md`, `email.md`, `brand.md`, `exports.md`: when it does not exist in
-   `docs/design/`, copy `${CLAUDE_PLUGIN_ROOT}/reference/<file>` there unchanged. Never overwrite an
+   `docs/design/`, copy the template of the same name from this plugin's `reference/` folder
+   there unchanged. Never overwrite an
    existing file. Report which files were created and which already existed.
-2. **Offer the extraction** (skip with `--no-extract`). Detect the stack from its manifest files
-   (package.json, requirements.txt/pyproject.toml, pom.xml/build.gradle, Gemfile, composer.json;
-   a repo may hold several, e.g. a Django API with a Next.js `frontend/`), then look for the
+2. **Offer the extraction** (skip when the argument is `no-extract`). Detect the stack from its
+   project manifest files (the conventions list them per stack; a repo may hold several, e.g. a Django API with a Next.js `frontend/`), then look for the
    sources the conventions list under "Extracting from code" for that stack: its base layout, its
-   styles and theme config, its fonts (a quick `find`/`grep`; skip the folders listed there). If none exist, say so and go to step 3. Otherwise ask with AskUserQuestion:
+   styles and theme config, its fonts (a quick search; skip the folders listed there). If none exist, say so and go to step 3. Otherwise ask with AskUserQuestion:
    "Extract the design values found in <the source files> into docs/design/design.md?", options
    "Extract (Recommended)" (read them, show what was found, then merge) and "Skip" (keep the
    starter values).
@@ -41,8 +41,8 @@ Arguments: $ARGUMENTS
    and decimal separator, Excel yes/no. Give concrete options (recommended first) and let "Other"
    carry exact values. Write the answers into the right keys and sections; leave the rest as
    placeholders.
-4. **Check.** When `designmd` is on the PATH, run `designmd lint docs/design/design.md` and fix any
-   error you introduced. Never install it.
+4. **Check** design.md as `/fogue:audit` does (see "What audit checks" in the conventions) and fix
+   any error you introduced.
 5. **Report** the files in `docs/design/`, what came from the code, what came from the answers, how
    many placeholders are left, and the next steps: `/fogue:add <rule>` to add rules,
    `/fogue:audit` to check them. Do not commit.

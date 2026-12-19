@@ -3,7 +3,7 @@ name: rules
 description: 'Apply this repo''s design rules from docs/design/ (design.md, interactions.md, email.md, brand.md, exports.md). Use before any UI, component, page, screen, layout, styling, CSS or Tailwind work, a redesign or restyle, colours, fonts, icons, dark mode, toggles, dialogs, loading states or forms, before writing UI copy, product names or error messages, and before building email templates or PDF, CSV, Excel, image or SVG exports. Only when the repo has a docs/design/ folder; otherwise do nothing.'
 ---
 
-Read `${CLAUDE_PLUGIN_ROOT}/reference/conventions.md` for the file shapes and which file covers what.
+Read `reference/conventions.md` of this plugin (two folders up from this skill's folder) for the file shapes and which file covers what.
 
 ## RULES
 

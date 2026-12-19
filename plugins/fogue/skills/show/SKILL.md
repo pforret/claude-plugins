@@ -4,9 +4,9 @@ description: '[this repo] Print the design rules in docs/design/: all five files
 argument-hint: "[design|interactions|email|brand|exports]"
 ---
 
-Read `${CLAUDE_PLUGIN_ROOT}/reference/conventions.md` first: layout.
+Read `reference/conventions.md` of this plugin (two folders up from this skill's folder) first: layout.
 
-Arguments (empty, or one file name without .md): $ARGUMENTS
+The arguments are empty, or one file name without .md.
 
 ## SHOW
 

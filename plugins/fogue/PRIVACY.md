@@ -10,26 +10,19 @@ to anyone else.
   `email.md`, `brand.md`, `exports.md`). Fogue creates them from its templates and edits them when
   you run a `/fogue:` command. It never commits, pushes or deletes anything.
 - **Your app's code, read-only:** `/fogue:init` reads style and theme files (Tailwind config,
-  CSS and Sass, theme files, design-token JSON, font imports), the base layout templates and the
-  framework settings that point to them (for example Django `settings.py`, Spring
-  `application.properties`, Rails `config/application.rb`), the project manifests (`package.json`,
-  `composer.json`, `pyproject.toml`, `requirements.txt`, `pom.xml`, `build.gradle`, `Gemfile`),
-  `.env.example` and logo or favicon file names, to fill in the rule files. It does not read `.env`
-  or other secrets files, never copies a secret from a settings file into `docs/design/`, and
-  never changes these files.
+  CSS and Sass, theme files, design-token JSON, font imports), the base layout templates, the
+  framework configuration that points to them, the project manifests and logo or favicon file
+  names, to fill in the rule files. It does not read files that hold secrets, never copies a
+  secret into `docs/design/`, and never changes these files.
 - **Your app's code, edited on request:** `/fogue:fix` and `/fogue:autofix` read the route,
   controller, components and views behind the page you name, and edit those files to follow the
-  rules (`fix` only the changes you pick). For a page on your own machine (`.test`, `localhost`)
-  they may fetch its HTML locally; they never fetch remote sites. They never commit.
+  rules (`fix` only the changes you pick). They work from the source files only and never commit.
 - **No hooks and no scripts:** Fogue ships no hooks and runs nothing in the background. The
   `rules` skill only makes Claude read `docs/design/` before design work.
 
-## The design.md validator
+## Nothing leaves your computer
 
-`/fogue:audit` checks `design.md` with Google's open-source validator (`designmd`, from the
-package `@google/design.md`) only when you have installed it yourself. Fogue never installs or
-downloads it. The validator runs locally on `docs/design/design.md`; without it, the lint is
-skipped and the other checks still run.
+Fogue uses no outside tools and no network. `/fogue:audit` checks the rule files by reading them.
 
 ## Contact
 

@@ -7,16 +7,8 @@ screen after screen. The rules are read and applied by Claude; there is no build
 
 FOGUE is to design what FODO is to todo: one letter off, quick to type.
 
-## Install
-
-```text
-/plugin marketplace add pforret/claude-plugins
-/plugin install fogue@pforret-claude
-```
-
 Supported surface: **Claude Code** (terminal, IDE, desktop Code tab). Fogue works on files in your
-local repository. Only `/fogue:audit`'s lint step needs Node.js 18 or newer; everything else needs
-nothing but Claude Code.
+local repository and needs nothing but Claude Code.
 
 ## The files
 
@@ -41,7 +33,7 @@ order. The other files refer to design.md and brand.md values (`{design.colors.p
 | `/fogue:show [file]` | print all rules, or one file (`design`, `interactions`, `email`, `brand`, `exports`) |
 | `/fogue:fix <url\|route\|file>` | investigate one page (route → controller or component → views), list where it breaks the rules (hard-coded values instead of tokens, hand-styled components, behaviour, brand terms, email or export rules) and let you choose which changes to apply |
 | `/fogue:autofix <url\|route\|file>` | the same without questions: apply every safe change, list the ones that need a decision; also fine for unattended runs |
-| `/fogue:audit [file]` | lint design.md with Google's validator (`designmd`, from `@google/design.md`, when you have installed it) and review the other files for section order, broken references and leftover placeholders |
+| `/fogue:audit [file]` | check design.md against Google's DESIGN.md format and review the other files for section order, broken references and leftover placeholders |
 
 One more skill, `rules`, has no command: Claude uses it on its own before UI, styling, copy, email
 or export work in a repo that has `docs/design/`, so the rules are followed without asking.
@@ -55,7 +47,7 @@ or export work in a repo that has `docs/design/`, so the rules are followed with
 restyle the settings page                            # the rules skill applies docs/design/ first
 /fogue:fix https://myapp.test/settings              # what on this page breaks the rules? pick the fixes
 /fogue:autofix /invoices                            # apply the safe fixes, list the rest
-/fogue:audit                                        # lint + review, offers fixes
+/fogue:audit                                        # check + review, offers fixes
 ```
 
 Fogue never commits; review the changes (in `docs/design/`, and in your code after fix or autofix) and commit them yourself.
