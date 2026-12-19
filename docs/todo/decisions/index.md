@@ -45,5 +45,6 @@
 | D41 | accepted | [fesign lints design.md with Google's official validator, installed on the first audit after asking, and ships no validator of its own](2026-12-18.fesign-lints-design-md-with-google.md) |
 | D42 | accepted | [fesign also changes app code with fix (the user picks findings) and autofix (applies only safe findings, asks nothing)](2026-12-19.fesign-also-changes-app-code-with.md) |
 | D43 | accepted | [fesign extraction treats a value still equal to the template's starter value as unset; any other value is never replaced](2026-12-19.fesign-extraction-treats-a-value-still.md) |
-| D44 | accepted | [Only animation timing lives in design.md motion; behaviour timing (toast duration, undo window, skeleton threshold) belongs in interactions.md](2026-12-19.only-animation-timing-lives-in-design.md) |
-| D45 | accepted | [Stage changes record the time of day in a separate <stage>_time field; <stage>_at stays a plain date](2026-12-19.stage-changes-record-the-time-of.md) |
+| D44 | accepted | [fodo is distributed only through the pforret-claude marketplace; the directory refuses its scripts and it is not stripped or split for a listing](2026-12-19.fodo-is-distributed-only-through-the.md) |
+| D45 | accepted | [Only animation timing lives in design.md motion; behaviour timing (toast duration, undo window, skeleton threshold) belongs in interactions.md](2026-12-19.only-animation-timing-lives-in-design.md) |
+| D46 | accepted | [Stage changes record the time of day in a separate <stage>_time field; <stage>_at stays a plain date](2026-12-19.stage-changes-record-the-time-of.md) |

@@ -7,14 +7,14 @@ names:
   product: "<TODO: product name, exact capitalisation>"
   sender: "<TODO: email sender name, e.g. Product team>"
 logos:
-  primary: "<TODO: path, e.g. public/img/logo.svg>"
+  primary: "<TODO: path to the main logo file>"
   on-dark: "<TODO: path to the variant for dark backgrounds>"
   mark: "<TODO: path to the icon-only mark>"
-  email: "<TODO: path to a PNG at 2x, for emails>"
+  email: "<TODO: path to a bitmap logo at 2x, for emails>"
   min-width: 80px
 icons:
-  favicon: "<TODO: path, e.g. public/favicon.ico>"
-  apple-touch: "<TODO: path, e.g. public/apple-touch-icon.png>"
+  favicon: "<TODO: path to the favicon file>"
+  apple-touch: "<TODO: path to the Apple touch icon>"
   app: "<TODO: path to the app icon set>"
 taglines:
   main: "<TODO: the baseline under the logo>"
