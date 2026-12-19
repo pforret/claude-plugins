@@ -42,7 +42,7 @@ How every file the app produces looks: PDF, CSV, Excel, images and SVG.
 
 ## Overview
 
-<TODO: which exports exist (reports, invoices, data downloads, charts) and who uses them.>
+<TODO: which exports exist (reports, invoices, data files, charts) and who uses them.>
 
 ## File Naming
 

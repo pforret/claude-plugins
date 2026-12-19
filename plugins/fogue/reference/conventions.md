@@ -94,9 +94,8 @@ fits two files, put it where it is applied and refer to it from the other.
 Read-only: extraction never edits the app's own files, never reads files that hold secrets,
 and never copies a secret value into `docs/design/` (only the folder paths and names it needs). First find out what the project is (the
 manifest files below), then read the places that framework keeps its look and its layout. Skip
-dependencies and build output: `node_modules/`, `vendor/`, `.venv/`, `venv/`, `__pycache__/`,
-`target/`, `build/`, `dist/`, `.next/`, `.output/`, `public/build/`, `app/assets/builds/`,
-`staticfiles/`, and minified files.
+third-party code and build output: the folders that hold third-party packages, virtual
+environments, caches, build and dist folders, collected static files, and minified files.
 
 ### Value sources, in this order of trust
 
@@ -107,7 +106,7 @@ dependencies and build output: `node_modules/`, `vendor/`, `.venv/`, `venv/`, `_
 4. CSS custom properties in `:root` / `[data-theme]` / `.dark` blocks; Sass/Less variables
    (`primary` and the like) in `_variables.scss`, `custom.scss`, `theme.less` and the like
 5. Fonts: `@font-face`, Google Fonts or Bunny Fonts links in the base layout, `next/font`,
-   `@fontsource` imports
+   imports of self-hosted font packages
 6. Plain stylesheets: the colours, fonts and radii that the base layout's own CSS uses most
 
 ### Where each framework keeps its look and layout
@@ -115,17 +114,17 @@ dependencies and build output: `node_modules/`, `vendor/`, `.venv/`, `venv/`, `_
 | Stack (detect by) | Base layout (structure, navigation, container, `<title>`, font links) | Styles and theme |
 |---|---|---|
 | Next.js (`next` dependency) | `app/layout.{tsx,jsx}` (App Router) or `pages/_app.*` + `pages/_document.*` | `app/globals.css`, `styles/`, `next/font` calls in the layout, `components/ui/` (shadcn) |
-| Remix / React Router 7 (`@remix-run/*`, `@react-router/*`) | `app/root.{tsx,jsx}` (`Layout`, `links()`) | `app/tailwind.css`, `app/app.css`, `app/styles/` |
+| Remix / React Router 7 (Remix or React Router dependency) | `app/root.{tsx,jsx}` (`Layout`, `links()`) | `app/tailwind.css`, `app/app.css`, `app/styles/` |
 | Express (`express`) | the view engine set in `app.js`/`server.js`: `views/layout.{ejs,pug,hbs}`, `views/layouts/main.handlebars`, `views/partials/` | the `express.static` folder: `public/css/`, `public/stylesheets/` |
 | Nuxt, SvelteKit, Vite SPA | `app.vue` + `layouts/default.vue`; `src/app.html` + `src/routes/+layout.svelte`; `index.html` + `src/App.*` | `assets/css/`, `src/app.css`, `src/styles/`, `nuxt.config`/`vite.config` css entries |
 | Flask (`flask` dependency) | `templates/base.html` or `layout.html` (Jinja `{% block %}`), or the app's `template_folder` | `static/css/`, the app's `static_folder`; Flask-Bootstrap or Flask-Tailwind config |
-| Django (`django` dependency) | `TEMPLATES[...]['DIRS']` in settings, `templates/base.html`, `<app>/templates/<app>/base.html` | `STATICFILES_DIRS`, `<app>/static/<app>/css/`; django-tailwind's theme app (`theme/static_src/tailwind.config.js`); `CRISPY_TEMPLATE_PACK` (bootstrap5, tailwind) for the form style |
+| Django (`django` dependency) | `TEMPLATES[...]['DIRS']` in settings, `templates/base.html`, `<app>/templates/<app>/base.html` | `STATICFILES_DIRS`, `<app>/static/<app>/css/`; the Django Tailwind theme app (`theme/static_src/tailwind.config.js`); `CRISPY_TEMPLATE_PACK` (bootstrap5, tailwind) for the form style |
 | FastAPI (`fastapi`) | the `Jinja2Templates(directory=…)` folder, usually `templates/base.html`; if the UI is a separate SPA (`frontend/`, `web/`, `client/`), use that project's row | the folder of `app.mount("/static", StaticFiles(directory=…))` |
 | Spring Boot (spring-boot dependency) | `src/main/resources/templates/`: the Thymeleaf layout (`layout:decorate`, `th:fragment` header/nav/footer), or Mustache/FreeMarker layouts | `src/main/resources/static/css/`; webjars (Bootstrap version) among the dependencies; `spring.thymeleaf.*` in `application.properties`/`.yml` |
 | Vaadin (`vaadin` dependency) | `MainLayout.java` (`AppLayout`, drawer or navbar, `SideNav`), the `AppShellConfigurator` class with `@Theme` | `frontend/themes/<theme>/styles.css` and `theme.json`; Lumo custom properties (lumo-primary-color, lumo-font-family, lumo-border-radius-m, lumo-space-m, lumo-font-size-m) |
 | Rails (`rails` dependency) | `app/views/layouts/application.html.{erb,haml,slim}`, partials in `app/views/layouts/` and `app/views/shared/`, ViewComponents in `app/components/` | `app/assets/stylesheets/` (application.css/.scss, variables), `app/assets/tailwind/application.css` (tailwindcss-rails 4) or `config/tailwind.config.js`; cssbundling sources in `app/assets/stylesheets/` (not `builds/`) |
 | Sinatra (`sinatra` dependency) | `views/layout.{erb,haml,slim}` (or the `:views` setting) | `public/css/` (or the `:public_folder` setting) |
-| Laravel (`laravel/framework` dependency) | `resources/views/layouts/` and `resources/views/components/layouts/` (Blade, Livewire) | `resources/css/app.css`, `tailwind.config.js` or its `@theme`; Flux among the dependencies |
+| Laravel (Laravel framework dependency) | `resources/views/layouts/` and `resources/views/components/layouts/` (Blade, Livewire) | `resources/css/app.css`, `tailwind.config.js` or its `@theme`; Flux among the dependencies |
 
 Other stacks: find the template or view folder and the static or asset folder from the framework's
 config, then read them the same way.
