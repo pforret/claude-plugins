@@ -192,7 +192,7 @@ start() {
     esac
   done
   case "$cmd" in add|plan|start|done|commit) ;; *) die "bad command: $cmd (use add, plan, start, done or commit)" ;; esac
-  case "$cmd" in plan|add) : "${mode:=acceptEdits}" ;; *) : "${mode:=auto}" ;; esac
+  case "$cmd" in add) : "${mode:=acceptEdits}" ;; *) : "${mode:=auto}" ;; esac # plan: auto, so it can run code and tests while researching
   case "$cmd" in plan) : "${model:=fable}" ;; start) : "${model:=opus}" ;; *) : "${model:=sonnet}" ;; esac
   case "$model" in fable|opus|sonnet|haiku) ;; *) die "bad model: $model (use fable, opus, sonnet or haiku)" ;; esac
   case "$mode" in acceptEdits|auto) ;; *) die "bad mode: $mode (use acceptEdits or auto)" ;; esac

@@ -40,3 +40,10 @@
 | D36 | accepted | [Drop the SessionStart command hook; the skills print the busy items and diff gotchas themselves, no CLAUDE.md line and no opt-in settings snippet](2026-11-06.drop-the-sessionstart-command-hook-the.md) |
 | D37 | accepted | [The changelog is the root CHANGELOG.md only, also in a multi-plugin repo](2026-11-06.the-changelog-is-the-root-changelog.md) |
 | D38 | accepted | [The dashboard may start Claude sessions and change items, behind a host allowlist and a token](2026-12-09.the-dashboard-may-start-claude-sessions.md) |
+| D39 | accepted | [App design rules go in a new plugin, fesign, in the same marketplace, not in fodo; it shares fodo's version](2026-12-18.app-design-rules-go-in-a.md) |
+| D40 | accepted | [fesign keeps all its rule files (design.md, interactions.md, email.md, brand.md, exports.md) in docs/design/, with no root DESIGN.md](2026-12-18.fesign-keeps-design-md-interactions-md.md) |
+| D41 | accepted | [fesign lints design.md with Google's official validator, installed on the first audit after asking, and ships no validator of its own](2026-12-18.fesign-lints-design-md-with-google.md) |
+| D42 | accepted | [fesign also changes app code with fix (the user picks findings) and autofix (applies only safe findings, asks nothing)](2026-12-19.fesign-also-changes-app-code-with.md) |
+| D43 | accepted | [fesign extraction treats a value still equal to the template's starter value as unset; any other value is never replaced](2026-12-19.fesign-extraction-treats-a-value-still.md) |
+| D44 | accepted | [Only animation timing lives in design.md motion; behaviour timing (toast duration, undo window, skeleton threshold) belongs in interactions.md](2026-12-19.only-animation-timing-lives-in-design.md) |
+| D45 | accepted | [Stage changes record the time of day in a separate <stage>_time field; <stage>_at stays a plain date](2026-12-19.stage-changes-record-the-time-of.md) |

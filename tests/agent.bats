@@ -40,7 +40,7 @@ args() { cat "$T/claude.args"; }
   grep -qx "repo=$T/repo" "$d/meta"
   grep -qx "item=$ITEM" "$d/meta"
   grep -qx "cmd=plan" "$d/meta"
-  grep -qx "mode=acceptEdits" "$d/meta"
+  grep -qx "mode=auto" "$d/meta"
   [ "$(cat "$d/prompt.1.txt")" = "/fodo:plan $ITEM" ]
   [ "$(cat "$d/exit")" = 0 ]
   [ "$(cat "$T/claude.cwd")" = "$T/repo" ]
@@ -50,7 +50,7 @@ args() { cat "$T/claude.args"; }
   [[ "$a" == "-p"$'\n'"--session-id"$'\n'"$session"$'\n'*$'\n'"--"$'\n'"/fodo:plan $ITEM"$'\n'"--end--" ]]   # the prompt comes last, after "--"
   [[ "$a" == *"--plugin-dir"$'\n'"$PLUGIN"$'\n'* ]]
   [[ "$a" == *"--model"$'\n'"haiku"$'\n'* ]]
-  [[ "$a" == *"--permission-mode"$'\n'"acceptEdits"$'\n'* ]]
+  [[ "$a" == *"--permission-mode"$'\n'"auto"$'\n'* ]]
   [[ "$a" == *"Bash(bash \"$PLUGIN/scripts/fodo.sh\" *)"$'\n'"Bash(bash $PLUGIN/scripts/fodo.sh *)"$'\n'* ]]
   [[ "$a" == *$'\n'"Read(/$PLUGIN/**)"$'\n'"WebFetch"$'\n'"WebSearch"$'\n'* ]]
   [[ "$a" == *"--append-system-prompt"$'\n'"This session was started headless by the fodo dashboard."* ]]

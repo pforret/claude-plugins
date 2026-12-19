@@ -601,7 +601,7 @@ ptype_fixture() { # repos: laravel (with php/node markers too), node, bash (bin/
   wait_run "$id"
   a=$(cat "$T/claude.args")
   [[ "$a" == *$'\n'"--"$'\n'"/fodo:plan $ITEM"$'\n'"--end--" ]]
-  [[ "$a" == *"--model"$'\n'"haiku"$'\n'"--permission-mode"$'\n'"acceptEdits"* ]]
+  [[ "$a" == *"--model"$'\n'"haiku"$'\n'"--permission-mode"$'\n'"auto"* ]]
   [[ "$a" == *"--disallowedTools"$'\n'"Agent"* ]]             # the subagents box was not ticked
   run curl -s "$U/run?id=$id"
   [[ "$output" == *"/fodo:plan · Backlog thing"* ]]
@@ -610,7 +610,7 @@ ptype_fixture() { # repos: laravel (with php/node markers too), node, bash (bin/
   [[ "$output" != *'<b>hi</b>'* ]]
   [[ "$output" == *'class="log-entry log-tool"><span class="log-label">tool</span>'*'<b>Bash</b> Say one'* ]]
   [[ "$output" == *'class="log-entry log-end"'*'turn ended · 1 s · $0.01'* ]]
-  [[ "$output" == *'Ended'*'model haiku · permissions acceptEdits · subagents off'* ]]
+  [[ "$output" == *'Ended'*'model haiku · permissions auto · subagents off'* ]]
   [[ "$output" != *'http-equiv="refresh"'* ]]
   [[ "$output" == *'name="do" value="message"'*'<textarea id="msg" name="text"'* ]]
 }
@@ -837,7 +837,7 @@ JSONL
   run act repo=0 do=edit "item=$ITEM" "hash=$hash" $'body=# Renamed <thing>\r\n\r\n## Request\r\nNew text with $(touch '"$T"$'/pwned) and "quotes".\r\n'
   [[ "$output" == "303 $U/?repo=0&msg=Saved"* ]]
   [ ! -e "$T/pwned" ]
-  grep -qx 'title: Renamed <thing>' "$f"
+  grep -qx 'title: "Renamed <thing>"' "$f"
   grep -qx 'size: small' "$f"
   grep -qxF 'New text with $(touch '"$T"'/pwned) and "quotes".' "$f"
   ! grep -q $'\r' "$f"
@@ -847,7 +847,7 @@ JSONL
   [[ "$output" == "200 " ]]
   grep -q 'changed on disk' "$T/act.out"
   grep -q 'my long text' "$T/act.out"
-  grep -qx 'title: Renamed <thing>' "$f"
+  grep -qx 'title: "Renamed <thing>"' "$f"
   run act repo=0 do=edit "item=$ITEM" "hash=$(shasum "$f" | cut -d' ' -f1)" 'body=no heading'
   [[ "$output" == "200 " ]]
   grep -q 'needs a .*# &lt;title&gt;.* heading' "$T/act.out"
@@ -917,7 +917,7 @@ JSONL
   kanban_fixture
   bash "$WEB" >/dev/null
   run curl -s "$U/config"
-  [[ "$output" == *'<code>/fodo:plan</code>'*'name="model_plan"'*'<option selected>fable</option>'*'name="mode_plan"'*'value="acceptEdits" selected'*'name="sub_plan" value="1" checked'* ]]
+  [[ "$output" == *'<code>/fodo:plan</code>'*'name="model_plan"'*'<option selected>fable</option>'*'name="mode_plan"'*'value="auto" selected'*'name="sub_plan" value="1" checked'* ]]
   [[ "$output" != *'bypassPermissions'* ]]
   run curl -s -o /dev/null -w '%{http_code}' -H "Origin: $U" -d "token=$(tok)" -d form_runs=1 \
     -d 'model_plan=opus&mode_plan=auto&model_start=gpt&mode_start=bypassPermissions&sub_start=1&sub_done=1' "$U/config"

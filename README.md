@@ -5,6 +5,11 @@
 Peter Forret's Claude Code plugins. Add the marketplace **`pforret-claude`** once, then install the
 plugins you want from it.
 
+| Plugin | What it does |
+|--------|--------------|
+| [FODO](#plugin-fodo) | per-repo todo workflow in `docs/todo/`: add, plan, start, done, with a dashboard across all your repos |
+| [FESIGN](#plugin-fesign) | app design rules in `docs/design/`, so every Claude session designs your app in one consistent style |
+
 ```text
 /plugin marketplace add pforret/claude-plugins
 ```
@@ -138,6 +143,50 @@ questions, start it, review the changes, finish and commit, without a terminal.
 
 The [fodo README](plugins/fodo/README.md) has the details: lifecycle, the dashboard (PHP 8.1+), and
 what the plugin reads and writes.
+
+## Plugin: FESIGN
+
+App design rules in `docs/design/`, so every Claude session designs and redesigns your app in one
+consistent style: `design.md` (colours, type, spacing, components, in Google's
+[DESIGN.md](https://github.com/google-labs-code/design.md) format), `interactions.md` (toggles,
+hold-to-confirm, skeletons), `email.md`, `brand.md` (names, logos, terminology) and `exports.md`
+(PDF, CSV, Excel, images, SVG).
+
+FESIGN is to design what FODO is to todo.
+
+### Install
+
+```text
+/plugin install fesign@pforret-claude
+```
+
+### Use
+
+```text
+/fesign:init                                         # docs/design/ from templates + values and layout extracted from your code
+/fesign:add toggles save immediately, no Save button # files the rule in the right file and section
+/fesign:show brand                                   # print one rule file (or all)
+/fesign:fix https://myapp.test/settings              # list where a page breaks the rules, pick the fixes
+/fesign:autofix /invoices                            # apply the safe fixes without asking
+/fesign:audit                                        # lint design.md with Google's validator, review the rest
+```
+
+### All commands
+
+Run these inside the repo of your app. They read and change only its `docs/design/`.
+
+| Command | What it does |
+|---------|--------------|
+| `/fesign:init [--no-extract]` | create `docs/design/` from the templates, offer to extract the colours, fonts, spacing, layout and names already in the code (Tailwind, CSS/Sass variables, theme files, design tokens, base layouts of JS, Python, Java, Ruby and PHP frameworks), then ask about what is still missing |
+| `/fesign:add <rule>` | file a rule into the right file and section |
+| `/fesign:show [file]` | print all rules, or one file (`design`, `interactions`, `email`, `brand`, `exports`) |
+| `/fesign:fix <url\|route\|file>` | list where one page breaks the rules and let you choose which changes to apply |
+| `/fesign:autofix <url\|route\|file>` | the same without questions: apply every safe change, list the ones that need a decision |
+| `/fesign:audit [file]` | lint `design.md` with Google's validator (offers to install it) and review the other files for section order, broken references and leftover placeholders |
+
+You don't need a command to use the rules: Claude reads `docs/design/` on its own before UI, copy,
+email or export work, in any repo that has that folder. Details:
+[plugins/fesign/README.md](plugins/fesign/README.md).
 
 ## License
 

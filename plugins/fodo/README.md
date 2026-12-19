@@ -164,7 +164,7 @@ Without `claude` on the PATH it prints the command to run instead.
   - *Plan*, *Start* and *Done* on an item, *Add item* on the repo's page and *Commit* on its
     changes page start a Claude Code session in the background (`/fodo:plan`, `/fodo:start`,
     `/fodo:done`, `/fodo:add`, `/fodo:commit`). Each button has a model select and a subagents
-    checkbox; the defaults and the permission mode per command are on `/config` (plan and add:
+    checkbox; the defaults and the permission mode per command are on `/config` (add:
     `acceptEdits`, the others `auto`; proposed models: fable for plan, opus for start, sonnet for the rest).
   - *Edit*, *Skip*, *Someday*, *Back to backlog*, *Wait* and *Resume* change the item directly.
   - One session works per repo at a time.

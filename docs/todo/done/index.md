@@ -31,3 +31,5 @@
 | 27 | ✨ | 🟡 | [Add a /fodo:commit skill that stages, describes, commits and bumps the semver like setver](2026-10-30.feature.fodo-commit-skill.md) |
 | 28 | 🐞 | 🟡 | [Directory policy failed: the SessionStart command hook is refused for non-Verified organizations](2026-11-06.bug.directory-policy-command-hook.md) |
 | 29 | ✨ | 🔴 | [Run plan, start and done from the fodo.test dashboard](2026-12-05.feature.run-fodo-workflow-from-dashboard.md) |
+| 30 | 🐞 | 🟢 | [Quote decision titles in the frontmatter that fodo.sh decide writes](2026-12-14.bug.quote-decision-titles-in-frontmatter.md) |
+| 31 | ✨ | 🔴 | [New plugin for app design rules in docs/design/ (design.md, interactions.md, email.md, brand.md, exports.md)](2026-12-18.feature.app-design-plugin-docs-design.md) |

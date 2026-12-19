@@ -447,6 +447,11 @@ flatten() { # flatten <text...>  -> one line, trimmed, double quotes made single
   printf '%s' "$*" | tr '\n\r' '  ' | tr '"' "'" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//'
 }
 
+yaml_str() { # yaml_str <flattened text>  -> a double-quoted YAML string; a title with ": " or a leading [ { # & * ! | > @ ` stays valid
+  # flatten already made every " a '; a backslash would start a YAML escape, so it becomes /. field() strips the quotes again.
+  printf '"%s"' "${1//\\//}"
+}
+
 decide() { # decide <title> [--item <file>] [--by <skill>]  -> writes decisions/<today>.<slug>.md and prints its path
   local title="" item="" by="decide" use="usage: fodo.sh decide <title> [--item <file>] [--by <skill>]"
   while [ $# -gt 0 ]; do
@@ -467,7 +472,7 @@ decide() { # decide <title> [--item <file>] [--by <skill>]  -> writes decisions/
   [ -e "$f" ] && { echo "exists: $f (pick another title)" >&2; exit 1; }
   {
     echo "---"
-    echo "title: $title"
+    echo "title: $(yaml_str "$title")"
     echo "date: $today"
     echo "status: accepted"
     [ -z "$item" ] || echo "item: $item"
@@ -625,7 +630,7 @@ edit_item() { # edit_item <file>  replace everything below the frontmatter with 
   title=$(flatten "${heading#\# }")
   [ -n "$title" ] || { echo "the body needs a '# <title>' heading" >&2; exit 1; }
   { awk '/^---$/ { c++; print; if (c == 2) exit; next } { print }' "$f"; echo; printf '%s\n' "$body"; } > "$f.tmp" && mv "$f.tmp" "$f"
-  [ "$(field "$f" title)" = "$title" ] || set_field "$f" title "$title"
+  [ "$(field "$f" title)" = "$title" ] || set_field "$f" title "$(yaml_str "$title")"
   reindex
   echo "$f"
 }

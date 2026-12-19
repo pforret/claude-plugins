@@ -1,0 +1,19 @@
+---
+name: show
+description: '[this repo] Print the design rules in docs/design/: all five files, or one of design, interactions, email, brand or exports. Use when asked to "show the design rules", "what are our colours", "show brand.md" or "how do we export CSV".'
+argument-hint: "[design|interactions|email|brand|exports]"
+---
+
+Read `${CLAUDE_PLUGIN_ROOT}/reference/conventions.md` first: layout.
+
+Arguments (empty, or one file name without .md): $ARGUMENTS
+
+## SHOW
+
+1. If `docs/design/` does not exist, say that `/fesign:init` creates it and stop.
+2. With an argument, print `docs/design/<argument>.md` verbatim (accept it with or without `.md`;
+   an unknown name lists the five valid ones). Without an argument, print a short table first
+   (file, number of sections, number of `<TODO: …>` and `# TODO` placeholders left), then each file
+   verbatim, separated by its name as a heading.
+3. When the user asked a question ("what are our colours"), answer it from the files after the
+   printout, naming the key or section the answer comes from. Change nothing.

@@ -236,7 +236,7 @@ quick() { # quick <dir> <filename>: a quick item (size: unknown, only a Request)
   f="docs/todo/decisions/$(date +%Y-%m-%d).use-valet-for-the-dashboard.md"
   [ "$output" = "$f" ]
   [ -f "$f" ]
-  grep -q '^title: Use Valet for the dashboard!$' "$f"
+  grep -q '^title: "Use Valet for the dashboard!"$' "$f"
   grep -q '^status: accepted$' "$f"
   grep -q '^item: 2026-10-28.feature.x.md$' "$f"
   grep -q '^recorded_by: plan$' "$f"
@@ -248,6 +248,16 @@ quick() { # quick <dir> <filename>: a quick item (size: unknown, only a Request)
   [ "$output" = "$f" ]
   run bash "$H" path d1
   [ "$output" = "$f" ]
+}
+
+@test "decide quotes the title, so a colon or a backslash keeps the frontmatter valid YAML" {
+  bash "$H" init
+  run bash "$H" decide 'Tables: compact, with a \ and "quotes"'
+  [ "$status" -eq 0 ]
+  f="$output"
+  grep -qxF "title: \"Tables: compact, with a / and 'quotes'\"" "$f"
+  grep -qxF "# Tables: compact, with a \\ and 'quotes'" "$f"
+  grep -qF "| D1  | accepted | [Tables: compact, with a / and 'quotes']($(basename "$f")) |" docs/todo/decisions/index.md
 }
 
 @test "decide refuses an existing slug and an empty title" {
@@ -735,7 +745,7 @@ JSON
   run bash -c 'printf "# New \"title\"\n\n## Request\nline with \$(touch x) and | pipe\n" | bash "$0" edit docs/todo/2026-10-01.feature.a.md' "$H"
   [ "$status" -eq 0 ]
   [ "$output" = "docs/todo/2026-10-01.feature.a.md" ]
-  grep -qx "title: New 'title'" docs/todo/2026-10-01.feature.a.md
+  grep -qx "title: \"New 'title'\"" docs/todo/2026-10-01.feature.a.md
   grep -qx 'size: small' docs/todo/2026-10-01.feature.a.md
   grep -qxF 'line with $(touch x) and | pipe' docs/todo/2026-10-01.feature.a.md
   [ "$(grep -c '^---$' docs/todo/2026-10-01.feature.a.md)" -eq 2 ]

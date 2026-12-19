@@ -1017,7 +1017,7 @@ function render_ptype(?array $t, int $size): string
 /** commands the dashboard can start as a headless Claude Code session (scripts/agent.sh), with model, mode, subagents defaults */
 const RUN_DEFAULTS = [
     'add'    => ['sonnet', 'acceptEdits', false],
-    'plan'   => ['fable',  'acceptEdits', true],
+    'plan'   => ['fable',  'auto', true],
     'start'  => ['opus',   'auto',        true],
     'done'   => ['sonnet', 'auto',        false],
     'commit' => ['sonnet', 'auto',        false],

@@ -11,6 +11,12 @@
       "source": "./plugins/fodo",
       "description": "Per-repo todo workflow in docs/todo/: add items, plan them into PRPs with clarifying questions, execute, verify and archive them, plus a local dashboard across all your repos.",
       "category": "productivity"
+    },
+    {
+      "name": "fesign",
+      "source": "./plugins/fesign",
+      "description": "App design rules in docs/design/ (design.md in Google's DESIGN.md format, interactions.md, email.md, brand.md, exports.md), so every session designs and redesigns in one consistent style.",
+      "category": "design"
     }
   ]
 }
