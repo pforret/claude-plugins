@@ -41,8 +41,8 @@ of `content-background` with `padding` on all sides.
 
 ## Header & Footer
 
-The header holds only the logo (`header.logo`, `logo-height` high), linked to the app. The footer
-holds the company name from `brand.md`, the postal address and, where required, the unsubscribe link.
+The header holds only the logo (`header.logo`, `logo-height` high), leading to the app when clicked. The footer
+holds the company name from `brand.md`, the postal address and, where required, the unsubscribe option.
 
 ## Typography
 
@@ -58,14 +58,14 @@ Only colours from `design.md`. Never put text on an image: many clients block im
 Every image has width, height and alt text. Logos come from `brand.md` as PNG (not SVG: not all
 clients show it), at twice the display size for sharp screens.
 
-## Buttons & Links
+## Buttons
 
 One primary button per email, built as a table cell (not an image), at least `min-height` high.
-Every button also works as a plain link.
+Every button also works when the email client shows no styling.
 
 ## Plain-text Version
 
-Every email has a plain-text part with the same content and the full URLs written out.
+Every email has a plain-text part with the same content and every button target written out in full.
 
 ## Dark Mode
 
@@ -78,7 +78,7 @@ web) and Apple Mail.
 
 ## Legal & Unsubscribe
 
-<TODO: legal lines (from `brand.md`), privacy link, unsubscribe rules per email type.>
+<TODO: legal lines (from `brand.md`), privacy notice, unsubscribe rules per email type.>
 
 ## Generation
 

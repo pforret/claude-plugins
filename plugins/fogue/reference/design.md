@@ -132,8 +132,8 @@ components:
 
 # Design
 
-The visual rules of this app. Behaviour lives in `@interactions.md`, names and terms in
-`@brand.md`, emails in `@email.md` and exports (PDF, CSV, Excel, images, SVG) in `@exports.md`.
+The visual rules of this app. Behaviour lives in `interactions.md`, names and terms in
+`brand.md`, emails in `email.md` and exports (PDF, CSV, Excel, images, SVG) in `exports.md`.
 
 ## Overview
 
@@ -142,7 +142,7 @@ calm or lively, dense or spacious, playful or professional.>
 
 ## Colors
 
-- **Primary:** the one colour for the most important action on a screen and for links.
+- **Primary:** the one colour for the most important action on a screen and for clickable text.
 - **Secondary:** borders, captions, metadata.
 - **Tertiary:** a rare accent for highlights; never for body text.
 - **Neutral:** the page background.
@@ -173,11 +173,11 @@ for avatars and pills. Do not mix sharp and rounded corners in one view.
 
 Feedback on a control (`state-change`) is immediate; surfaces that appear decelerate
 (`surface-enter`) and leave faster (`surface-exit`). Honour `prefers-reduced-motion`. How each
-pattern behaves (toggles, hold-to-confirm, skeletons) is described in `@interactions.md`.
+pattern behaves (toggles, hold-to-confirm, skeletons) is described in `interactions.md`.
 
 ## Voice & Content Strategy
 
-Product names, spelling and the glossary are in `@brand.md#terminology`. <TODO: tone of voice,
+Product names, spelling and the glossary are in the Terminology section of `brand.md`. <TODO: tone of voice,
 sentence case or title case, button label grammar, wording of empty and error states.>
 
 ## Components

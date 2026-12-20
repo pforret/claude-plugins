@@ -27,4 +27,4 @@ Fogue uses no outside tools and no network. `/fogue:audit` checks the rule files
 
 ## Contact
 
-Questions: https://github.com/pforret/claude-plugins/issues
+Questions: open an issue in the repository named in the plugin listing.

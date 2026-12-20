@@ -108,6 +108,16 @@ What fogue had to change (2026-12-19, two rounds):
 | `node_modules/`, `vendor/`, `.venv/`, `venv/` (flagged as "install") | "the folders that hold third-party packages, virtual environments, caches, build output" |
 | `@remix-run/*`, `@react-router/*`, `@fontsource`, `laravel/framework` | "Remix or React Router dependency", "self-hosted font packages", "Laravel framework dependency" |
 
+fogue 0.3.7 update, 2026-12-20, "Text changed in a plugin with commands": re-adding a README
+`## Install` section (`/plugin install`, `/plugin marketplace add`) made the check list every file
+with address-like text: PRIVACY.md (issues URL), conventions.md (DESIGN.md spec URL,
+`https://app.test/…` example), design.md (`` `@brand.md` ``, `@brand.md#terminology` sibling
+references, "links"), email.md ("link", "URLs", heading "Buttons & Links"). Fix: README install
+section dropped again; contact URL → "open an issue in the repository named in the plugin listing";
+sibling references written as plain `` `brand.md` `` / "the Terminology section of `brand.md`";
+link/URL wording reworded ("clickable text", "unsubscribe option", heading "Buttons"). Install
+steps never go in a plugin's own README.
+
 Web addresses do not stop a new plugin. In an update they stop it unless they are only in the
 top-level README, changelog, license or link fields (homepage etc.) and no other text names them.
 

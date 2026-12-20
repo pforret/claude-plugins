@@ -12,7 +12,7 @@ All rules live in the current repo under `docs/design/` (at the top of the repo)
 ```
 docs/design/
   design.md         visual tokens and rules: colours, type, layout, elevation, shapes, motion, voice, components
-                    (the DESIGN.md format, https://github.com/google-labs-code/design.md, spec "alpha")
+                    (Google's DESIGN.md format, spec "alpha")
   interactions.md   UI/UX behaviour: feedback, toggles, confirmation, loading and skeletons, forms, navigation, accessibility
   email.md          emails: layout, header and footer, type, colours, images, buttons, plain text, dark mode, clients
   brand.md          names and spelling, logos, app icons and favicons, taglines, terminology, legal lines
@@ -40,7 +40,7 @@ The templates are the files of the same names in this plugin's `reference/` fold
 |---|---|
 | design.md | Overview (alias Brand & Style), Colors, Typography, Layout (Layout & Spacing), Elevation & Depth (Elevation), Shapes, Motion & Micro-interaction (Motion & Micro-interactions, Motion), Voice & Content Strategy, Components, Do's and Don'ts |
 | interactions.md | Overview, Feedback & States, Toggles & Switches, Confirmation, Loading, Forms & Validation, Navigation, Accessibility, Do's and Don'ts |
-| email.md | Overview, Layout & Width, Header & Footer, Typography, Colors, Images & Logo, Buttons & Links, Plain-text Version, Dark Mode, Client Compatibility, Legal & Unsubscribe, Generation, Do's and Don'ts |
+| email.md | Overview, Layout & Width, Header & Footer, Typography, Colors, Images & Logo, Buttons, Plain-text Version, Dark Mode, Client Compatibility, Legal & Unsubscribe, Generation, Do's and Don'ts |
 | brand.md | Overview, Names, Logos, App Icons & Favicons, Taglines & Baselines, Terminology, Legal, Do's and Don'ts |
 | exports.md | Overview, File Naming, PDF, CSV, Excel, Images, SVG, Charts, Generation, Do's and Don'ts |
 | personas.md | Overview, Personas (one `###` per persona `id`, in list order), Admin & Roles, Do's and Don'ts |
@@ -64,8 +64,8 @@ Top-level keys: `version` ("alpha"), `name`, `description`, `omitted`, `colors`,
 Never put a placeholder in a token value: an invalid value is an audit finding. Starter values carry a
 `# TODO: replace` YAML comment; prose placeholders are `<TODO: …>`.
 
-Prose may link to the sibling files as an inline code span `` `@brand.md` `` or with a heading
-fragment `` `@brand.md#terminology` ``. These resolve from `docs/design/` and audit checks them.
+Prose may name the sibling files as an inline code span `` `brand.md` ``, or a section of one
+("the Terminology section of `brand.md`"). These are files in `docs/design/` and audit checks them.
 
 ### References between files
 
@@ -108,16 +108,16 @@ environments, caches, build and dist folders, collected static files, and minifi
    (`components.json` + its CSS), Flux, Vaadin Lumo properties, Bootstrap or Bulma Sass variables
 4. CSS custom properties in `:root` / `[data-theme]` / `.dark` blocks; Sass/Less variables
    (`primary` and the like) in `_variables.scss`, `custom.scss`, `theme.less` and the like
-5. Fonts: `@font-face`, Google Fonts or Bunny Fonts links in the base layout, `next/font`,
+5. Fonts: `@font-face`, Google Fonts or Bunny Fonts stylesheets in the base layout, `next/font`,
    imports of self-hosted font packages
 6. Plain stylesheets: the colours, fonts and radii that the base layout's own CSS uses most
 
 ### Where each framework keeps its look and layout
 
-| Stack (detect by) | Base layout (structure, navigation, container, `<title>`, font links) | Styles and theme |
+| Stack (detect by) | Base layout (structure, navigation, container, `<title>`, font stylesheets) | Styles and theme |
 |---|---|---|
 | Next.js (`next` dependency) | `app/layout.{tsx,jsx}` (App Router) or `pages/_app.*` + `pages/_document.*` | `app/globals.css`, `styles/`, `next/font` calls in the layout, `components/ui/` (shadcn) |
-| Remix / React Router 7 (Remix or React Router dependency) | `app/root.{tsx,jsx}` (`Layout`, `links()`) | `app/tailwind.css`, `app/app.css`, `app/styles/` |
+| Remix / React Router 7 (Remix or React Router dependency) | `app/root.{tsx,jsx}` (`Layout` and its stylesheet list) | `app/tailwind.css`, `app/app.css`, `app/styles/` |
 | Express (`express`) | the view engine set in `app.js`/`server.js`: `views/layout.{ejs,pug,hbs}`, `views/layouts/main.handlebars`, `views/partials/` | the `express.static` folder: `public/css/`, `public/stylesheets/` |
 | Nuxt, SvelteKit, Vite SPA | `app.vue` + `layouts/default.vue`; `src/app.html` + `src/routes/+layout.svelte`; `index.html` + `src/App.*` | `assets/css/`, `src/app.css`, `src/styles/`, `nuxt.config`/`vite.config` css entries |
 | Flask (`flask` dependency) | `templates/base.html` or `layout.html` (Jinja `{% block %}`), or the app's `template_folder` | `static/css/`, the app's `static_folder`; Flask-Bootstrap or Flask-Tailwind config |
@@ -205,7 +205,7 @@ the same sources; everything else stays a placeholder.
 Both commands take one target and bring it closer to the rules; `fix` asks which changes to make,
 `autofix` makes the safe ones without asking. The procedure is the same:
 
-1. **Find the code behind the target.** The target is a URL (`https://app.test/settings`), a route
+1. **Find the code behind the target.** The target is a full page address, a route
    path (`/settings`), a route name, or a file. Strip scheme, host and query to get the path, then
    find what serves it by reading the route files:
    - Laravel: `routes/web.php` and the route files it loads (controller, Livewire or Volt
