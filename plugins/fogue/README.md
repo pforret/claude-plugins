@@ -19,6 +19,7 @@ local repository and needs nothing but Claude Code.
 | `docs/design/email.md` | emails: width, header and footer, fonts with fallbacks, buttons, images and logo, plain-text version, dark mode, client compatibility, unsubscribe |
 | `docs/design/brand.md` | company, brand and product names and their spelling, logo and icon files, taglines, terminology, legal lines |
 | `docs/design/exports.md` | every exported file: PDF (page setup, charts, tables, headers and footers, watermark, page breaks), CSV, Excel, images, SVG, file names |
+| `docs/design/personas.md` | who uses the app: one entry per persona (role, goals, tasks, devices, skill, accessibility, the routes they use), roles and what admins may see |
 
 Every file has the same shape: exact values in YAML frontmatter, then `##` sections in a fixed
 order. The other files refer to design.md and brand.md values (`{design.colors.primary}`,
@@ -28,14 +29,14 @@ order. The other files refer to design.md and brand.md values (`{design.colors.p
 
 | Command | What it does |
 |---------|--------------|
-| `/fogue:init` | create `docs/design/` from the templates, offer to extract the colours, fonts, radii, spacing, layout, navigation and names already in the code (Tailwind, CSS/Sass variables, theme files, design-token JSON, fonts, and the base layouts and stylesheets of Next.js, Remix, Express, Nuxt/SvelteKit, Flask, Django, FastAPI, Spring, Vaadin, Rails, Sinatra and Laravel apps), then ask about what is still missing |
+| `/fogue:init` | create `docs/design/` from the templates, offer to extract the colours, fonts, radii, spacing, layout, navigation and names already in the code, and a typical user (plus an admin when the app has an admin area) from the README, the project instructions and the routes (Tailwind, CSS/Sass variables, theme files, design-token JSON, fonts, and the base layouts and stylesheets of Next.js, Remix, Express, Nuxt/SvelteKit, Flask, Django, FastAPI, Spring, Vaadin, Rails, Sinatra and Laravel apps), then ask about what is still missing |
 | `/fogue:add <rule>` | file a rule into the right file and section, as a value in the frontmatter or a sentence in the prose |
-| `/fogue:show [file]` | print all rules, or one file (`design`, `interactions`, `email`, `brand`, `exports`) |
-| `/fogue:fix <url\|route\|file>` | investigate one page (route → controller or component → views), list where it breaks the rules (hard-coded values instead of tokens, hand-styled components, behaviour, brand terms, email or export rules) and let you choose which changes to apply |
+| `/fogue:show [file]` | print all rules, or one file (`design`, `interactions`, `email`, `brand`, `exports`, `personas`) |
+| `/fogue:fix <url\|route\|file>` | investigate one page (route → controller or component → views), list where it breaks the rules (hard-coded values instead of tokens, hand-styled components, behaviour, brand terms, email or export rules, labels or flows that don't fit the page's persona) and let you choose which changes to apply |
 | `/fogue:autofix <url\|route\|file>` | the same without questions: apply every safe change, list the ones that need a decision; also fine for unattended runs |
 | `/fogue:audit [file]` | check design.md against Google's DESIGN.md format and review the other files for section order, broken references and leftover placeholders |
 
-One more skill, `rules`, has no command: Claude uses it on its own before UI, styling, copy, email
+One more skill, `rules`, has no command: Claude uses it on its own before UI, styling, copy, admin screens, email
 or export work in a repo that has `docs/design/`, so the rules are followed without asking.
 
 ## Use

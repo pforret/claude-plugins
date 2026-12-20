@@ -1,6 +1,6 @@
 ---
 name: autofix
-description: '[this repo] Like /fogue:fix, but without questions: investigate one page, route, controller or component (by URL, route path or file), apply every safe change that brings it in line with the design rules in docs/design/, and list the changes that need a decision instead of making them. Use when asked to "autofix the design of /settings", "just make this page follow our design", or for unattended runs.'
+description: '[this repo] Like /fogue:fix, but without questions: investigate one page, route, controller or component (by URL, route path or file), apply every safe change that brings it in line with the design rules and personas in docs/design/, and list the changes that need a decision instead of making them. Use when asked to "autofix the design of /settings", "just make this page follow our design", or for unattended runs.'
 argument-hint: "<url | route path | file>"
 ---
 

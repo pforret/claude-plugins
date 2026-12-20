@@ -1,6 +1,6 @@
 ---
 name: add
-description: '[this repo] File a design rule into the right docs/design/ file and section: a colour, font or spacing value (design.md), a behaviour such as toggles or hold-to-confirm (interactions.md), an email rule (email.md), a name, logo or term (brand.md), or a PDF, CSV, Excel, image or SVG export rule (exports.md). Use when asked to "add a design rule", "note that buttons are …", "from now on toggles …" or "remember the CSV delimiter is ;".'
+description: '[this repo] File a design rule into the right docs/design/ file and section: a colour, font or spacing value (design.md), a behaviour such as toggles or hold-to-confirm (interactions.md), an email rule (email.md), a name, logo or term (brand.md), a PDF, CSV, Excel, image or SVG export rule (exports.md), or a user persona or role (personas.md). Use when asked to "add a design rule", "note that buttons are …", "from now on toggles …" or "remember the CSV delimiter is ;" or "our users are mostly on phones".'
 argument-hint: "<the rule>"
 ---
 

@@ -48,3 +48,4 @@
 | D44 | accepted | [fodo is distributed only through the pforret-claude marketplace; the directory refuses its scripts and it is not stripped or split for a listing](2026-12-19.fodo-is-distributed-only-through-the.md) |
 | D45 | accepted | [Only animation timing lives in design.md motion; behaviour timing (toast duration, undo window, skeleton threshold) belongs in interactions.md](2026-12-19.only-animation-timing-lives-in-design.md) |
 | D46 | accepted | [Stage changes record the time of day in a separate <stage>_time field; <stage>_at stays a plain date](2026-12-19.stage-changes-record-the-time-of.md) |
+| D47 | accepted | [fogue gets a sixth rule file, docs/design/personas.md, applied by rules and fix/autofix; init derives one typical user plus an admin persona from the session's project instructions, the README and the route files](2026-12-20.fogue-gets-a-sixth-rule-file.md) |

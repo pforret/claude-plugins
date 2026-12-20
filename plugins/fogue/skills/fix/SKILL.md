@@ -1,6 +1,6 @@
 ---
 name: fix
-description: '[this repo] Investigate one page, route, controller or component (by URL, route path or file), list where it breaks the design rules in docs/design/ (tokens, components, behaviour, brand terms, email or export rules), let the user choose which changes to apply, and apply them. Use when asked to "fix the design of /settings", "make this page follow our design", "fogue:fix https://app.test/invoices" or "what on this page breaks our style".'
+description: '[this repo] Investigate one page, route, controller or component (by URL, route path or file), list where it breaks the design rules in docs/design/ (tokens, components, behaviour, brand terms, email or export rules, fit with the persona of that page), let the user choose which changes to apply, and apply them. Use when asked to "fix the design of /settings", "make this page follow our design", "fogue:fix https://app.test/invoices" or "what on this page breaks our style".'
 argument-hint: "<url | route path | file>"
 ---
 

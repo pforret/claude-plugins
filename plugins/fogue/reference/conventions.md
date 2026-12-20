@@ -17,6 +17,7 @@ docs/design/
   email.md          emails: layout, header and footer, type, colours, images, buttons, plain text, dark mode, clients
   brand.md          names and spelling, logos, app icons and favicons, taglines, terminology, legal lines
   exports.md        every file the app produces: PDF, CSV, Excel, images (PNG/JPG/WebP), SVG, export charts
+  personas.md       who uses the app: one entry per persona (goals, tasks, devices, skill, routes), roles and admin
 ```
 
 There is no root `DESIGN.md`: tools that look for one must be given `docs/design/design.md`.
@@ -42,6 +43,7 @@ The templates are the files of the same names in this plugin's `reference/` fold
 | email.md | Overview, Layout & Width, Header & Footer, Typography, Colors, Images & Logo, Buttons & Links, Plain-text Version, Dark Mode, Client Compatibility, Legal & Unsubscribe, Generation, Do's and Don'ts |
 | brand.md | Overview, Names, Logos, App Icons & Favicons, Taglines & Baselines, Terminology, Legal, Do's and Don'ts |
 | exports.md | Overview, File Naming, PDF, CSV, Excel, Images, SVG, Charts, Generation, Do's and Don'ts |
+| personas.md | Overview, Personas (one `###` per persona `id`, in list order), Admin & Roles, Do's and Don'ts |
 
 `exports.md` is the only file with fixed `###` subsections, inside `## PDF`, in this order:
 Page Setup, Typography, Images, Charts, Tables, Headers & Footers, Watermark, Page Breaks.
@@ -67,7 +69,7 @@ fragment `` `@brand.md#terminology` ``. These resolve from `docs/design/` and au
 
 ### References between files
 
-In the four other files, a frontmatter value may refer to a token of another file:
+In the other rule files, a frontmatter value may refer to a token of another file:
 `{design.<path>}` (e.g. `{design.colors.primary}`, `{design.motion.surface-enter}`) or
 `{brand.<path>}` (e.g. `{brand.logos.primary}`). Animation timing (how long and how
 something moves: duration and easing of a transition) is defined only in `design.md` (`motion`);
@@ -84,6 +86,7 @@ braces (`{year}`, `{page}`, `{subject}`) is a runtime placeholder, not a referen
 | anything in an email | email.md |
 | a name, its spelling, a logo or icon file, a tagline, a term to use or avoid, a legal line | brand.md |
 | a PDF, CSV, Excel file, exported image or SVG, a file name of an export | exports.md |
+| who uses the app, a persona's goals, tasks, devices or skill, a role and what it may see | personas.md |
 
 An exact value (a number, colour, path, format) goes in the frontmatter, under the key the template
 uses or a new key next to it; the reason or the pattern goes in the section's prose. When a rule
@@ -169,6 +172,34 @@ Names and files for brand.md: the project name in the project manifest, the Rail
 `config/application.rb`, `spring.application.name`, the `<title>` of the base layout; logo and favicon files in the static or public folders listed above. Same rules:
 only replace `<TODO: …>` values.
 
+## Deriving personas (/fogue:init)
+
+Read-only, like the extraction, and only when personas.md still holds the template's `<TODO: …>`
+persona. Sources, nothing else:
+
+- the project instructions already loaded in this session (what the app is, for whom)
+- the README at the top of the repo
+- the route files of the stack (the same files "Fixing a page" step 1 lists): the route paths and
+  names say what users do
+
+Write exactly **one typical user** (`id: user`): role and goals from the instructions and the
+README, `tasks` from the main user-facing routes (by name, e.g. "create and send invoices"),
+`routes` with their prefixes. Guess `frequency`, `devices` and `skill` only when a source says so;
+otherwise keep the `<TODO: …>`.
+
+Add **one admin** (`id: admin`, after `user`) when the app has an admin area, found by reading:
+
+- a route whose first path segment is `admin` (`/admin`, `/admin/users`)
+- Laravel Nova (its service provider or configured path) or a Filament panel (the path set in its
+  panel provider)
+- Django's admin site (`admin.site.urls` in `urls.py`, wherever it is mounted)
+- ActiveAdmin (its routes in `config/routes.rb`)
+- a route under `/backoffice` or `/dashboard/admin`
+
+The admin persona's `routes` hold the admin prefix found. Never run a framework command to list
+routes; read the files. Fill the matching `###` prose and the `<TODO: …>` in Admin & Roles from
+the same sources; everything else stays a placeholder.
+
 ## Fixing a page (/fogue:fix and /fogue:autofix)
 
 Both commands take one target and bring it closer to the rules; `fix` asks which changes to make,
@@ -214,6 +245,10 @@ Both commands take one target and bring it closer to the rules; `fix` asks which
      Voice & Content Strategy
    - **outputs:** when the route sends an email or produces an export, the rules of email.md or
      exports.md for that output
+   - **personas:** the persona whose `routes` prefix matches the target best (the longest prefix;
+     `user` when none matches). Labels, jargon, density or flows that do not fit that persona's
+     `skill`, `devices`, `goals` or `accessibility`; admin pages are judged against the admin
+     persona, not the user. Persona findings are always **needs a decision**
 3. **Write each finding** as: number, `file:line`, the rule (`<rule file> › <section or key>`), what
    is there now → what it becomes, and a class:
    - **safe:** a local, mechanical change with one obvious result (swap a literal for its token,
@@ -250,7 +285,9 @@ design.md follows Google's DESIGN.md format (spec "alpha"). Claude checks it by 
   where the format expects one (an orphaned component token)
 - **info:** token counts per group, missing sections, `<TODO: …>` and `# TODO` left
 
-The other four files are reviewed against this file in the same way.
+The other rule files are reviewed against this file in the same way. In personas.md, also: every
+persona has a unique `id`, every `###` under Personas matches an `id`, and every `routes` entry
+starts with `/`.
 
 ## Rules for every skill
 
