@@ -7,6 +7,21 @@ screen after screen. The rules are read and applied by Claude; there is no build
 
 FOGUE is to design what FODO is to todo: one letter off, quick to type.
 
+## Install
+
+On Claude Code 2.1.275 or later, in one step:
+
+```text
+/plugin install fogue --marketplace pforret/claude-plugins
+```
+
+On older versions, add the marketplace first:
+
+```text
+/plugin marketplace add pforret/claude-plugins
+/plugin install fogue@pforret-claude
+```
+
 Supported surface: **Claude Code** (terminal, IDE, desktop Code tab). Fogue works on files in your
 local repository and needs nothing but Claude Code.
 
