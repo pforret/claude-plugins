@@ -1,7 +1,7 @@
 {
   "name": "fogue",
   "displayName": "Fogue – App Design Rules",
-  "version": "0.3.7",
+  "version": "0.3.8",
   "description": "Keep an app's design rules in docs/design/ so every Claude session designs and redesigns in one consistent style: design.md (colours, type, spacing, components, in Google's DESIGN.md format), interactions.md (toggles, hold-to-confirm, skeletons), email.md, brand.md (names, logos, terminology) exports.md (PDF, CSV, Excel, images, SVG) and personas.md (who uses the app, user and admin). Init extracts the values already in your code and derives a typical user from your routes, fix and autofix bring a page in line with the rules, and audit checks design.md against Google's DESIGN.md format.",
   "author": {
     "name": "Peter Forret",
